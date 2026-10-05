@@ -1,0 +1,46 @@
+package com.smollming.monitor.data
+
+data class ClusterLoad(val index: Int, val cores: String, val loadPct: Float?, val freqMhz: Int?)
+data class ProcLoad(val pid: Int, val name: String, val cpuPct: Float)
+data class ThreadLoad(val tid: Int, val name: String, val cpuPct: Float, val core: Int)
+
+data class Snapshot(
+    val cpuPct: Float? = null,
+    val cpuEstimated: Boolean = false,
+    val clusters: List<ClusterLoad> = emptyList(),
+    val ramUsedMb: Int = 0,
+    val ramTotalMb: Int = 0,
+    val swapUsedMb: Int = 0,
+    val swapTotalMb: Int = 0,
+    val gpuPct: Float? = null,
+    val gpuMhz: Int? = null,
+    val powerW: Float? = null,
+    val charging: Boolean = false,
+    val battPct: Int = 0,
+    val battTempC: Float? = null,
+    val socTempC: Float? = null,
+    val fps: Float? = null,
+    val frameMs: Float? = null,
+    val jank: Int? = null,
+    val fgPackage: String? = null,
+    val fgLabel: String? = null,
+    val procs: List<ProcLoad> = emptyList(),
+    val threads: List<ThreadLoad> = emptyList()
+)
+
+data class Sample(
+    val t: Float, val fps: Float, val frameMs: Float, val jank: Int,
+    val cpu: Float, val cpuMhz: Int, val gpu: Float, val gpuMhz: Int,
+    val power: Float, val batt: Int, val temp: Float
+)
+
+data class Record(
+    val id: String, val pkg: String, val label: String,
+    val startedAt: Long, val intervalMs: Int, val samples: List<Sample>
+)
+
+data class RecState(val pkg: String, val label: String, val startMs: Long, val count: Int)
+
+enum class Event { STARTED, SAVED, TOO_SHORT, NO_ACCESS, NO_TARGET }
+
+class Needs(val procs: Boolean = false, val fps: Boolean = false, val threads: Boolean = false)
