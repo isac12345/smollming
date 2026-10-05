@@ -34,7 +34,10 @@ class ShellSession(private val starter: () -> Process) {
         val q = LinkedBlockingQueue<String>()
         proc = p; queue = q; dead = false
         writer = OutputStreamWriter(p.outputStream)
+        // Our own shell runs at the lowest priority so it never competes with a game.
+        try { writer?.write("renice -n 19 -p \$\$ >/dev/null 2>&1\n"); writer?.flush() } catch (_: Exception) {}
         Thread {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
             try { p.inputStream.bufferedReader().forEachLine { q.put(it) } } catch (_: Exception) {}
             if (proc === p) dead = true
             q.offer(EOF)

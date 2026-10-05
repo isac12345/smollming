@@ -1,7 +1,12 @@
 package com.smollming.monitor.ui
 
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,7 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smollming.monitor.BuildConfig
 import com.smollming.monitor.R
@@ -36,15 +43,15 @@ import com.smollming.monitor.data.DeviceInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Choose and check Shizuku / Root / Basic. Shared by onboarding and settings. */
+/** Choose and check Basic / Shizuku / Root. Used in Settings and in onboarding. */
 @Composable
-fun AccessCard() {
+fun AccessPanel() {
     val ctx = LocalContext.current
     val st by Access.state.collectAsStateWithLifecycle()
     var mode by remember { mutableStateOf(Prefs.accessMode) }
-    SCard(stringResource(R.string.st_access)) {
-        Text(stringResource(R.string.st_access_desc), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column {
+        Text(stringResource(R.string.st_access_desc), fontSize = 12.sp, color = muted)
         Gap(8)
         Chips(
             listOf(
@@ -54,7 +61,6 @@ fun AccessCard() {
             ), mode
         ) { mode = it; Prefs.accessMode = it; Access.refresh() }
         Gap(8)
-        KV(stringResource(R.string.acc_active), stringResource(levelRes(st.level)))
         when (mode) {
             "shizuku" -> {
                 Text(stringResource(when {
@@ -89,36 +95,48 @@ fun AccessCard() {
 @Composable
 fun SettingsScreen() {
     var device by rememberSaveable { mutableStateOf(false) }
-    if (device) DeviceScreen { device = false } else SettingsMain { device = true }
+    AnimatedContent(
+        targetState = device,
+        transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(100)) },
+        label = "settings"
+    ) { d -> if (d) DeviceScreen { device = false } else SettingsMain { device = true } }
 }
 
 @Composable
 private fun SettingsMain(onDevice: () -> Unit) {
     val ctx = LocalContext.current
+    val acc by Access.state.collectAsStateWithLifecycle()
     var lang by remember { mutableStateOf(Prefs.language) }
     var theme by remember { mutableStateOf(Prefs.theme) }
     var wall by remember { mutableStateOf(Prefs.wallpaper) }
-    var iv by remember { mutableStateOf(Prefs.intervalMs.toString()) }
+    var iv by remember { mutableStateOf(Prefs.intervalMs.coerceIn(1000, 3000).toString()) }
     var mult by remember { mutableStateOf(Prefs.calMult) }
     var dual by remember { mutableStateOf(Prefs.calDual) }
     var unit by remember { mutableStateOf(Prefs.calUnit) }
     var boot by remember { mutableStateOf(Prefs.bootStart) }
+    val permOk = Settings.canDrawOverlays(ctx)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val langName = when (lang) { "en" -> "English"; "in" -> "Bahasa Indonesia"; else -> stringResource(R.string.lang_system) }
+    val themeName = when (theme) {
+        "light" -> stringResource(R.string.th_light); "dark" -> stringResource(R.string.th_dark)
+        else -> stringResource(R.string.th_system)
+    }
 
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) {
-        AccessCard()
-        SCard(stringResource(R.string.st_permissions)) { PermissionRows() }
-
-        SCard(stringResource(R.string.st_phone)) {
-            Button(onClick = onDevice) { Text(stringResource(R.string.st_check)) }
-        }
-
-        SCard(stringResource(R.string.st_display)) {
-            Text(stringResource(R.string.st_language)); Gap(4)
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp)) {
+        Text(stringResource(R.string.tab_settings), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Gap(8)
+        SettingRow(stringResource(R.string.st_access), stringResource(levelRes(acc.level))) { AccessPanel() }
+        SettingRow(
+            stringResource(R.string.st_permissions),
+            stringResource(if (permOk) R.string.perm_all_ok else R.string.perm_missing)
+        ) { PermissionRows(all = true) }
+        ListRow(stringResource(R.string.st_check), onClick = onDevice, trailing = { Text("\u203A", color = muted) })
+        SettingRow(stringResource(R.string.st_language), langName) {
             Chips(
                 listOf("system" to stringResource(R.string.lang_system), "en" to "English", "in" to "Bahasa Indonesia"), lang
             ) { lang = it; Prefs.language = it; ctx.findActivity()?.recreate() }
-            Gap(10)
-            Text(stringResource(R.string.st_theme)); Gap(4)
+        }
+        SettingRow(stringResource(R.string.st_theme), themeName) {
             Chips(
                 listOf(
                     "system" to stringResource(R.string.th_system),
@@ -126,40 +144,30 @@ private fun SettingsMain(onDevice: () -> Unit) {
                     "dark" to stringResource(R.string.th_dark)
                 ), theme
             ) { theme = it; Prefs.theme = it; UiState.theme = it }
-            ToggleRow(stringResource(R.string.st_wallpaper), null, wall) { wall = it; Prefs.wallpaper = it; UiState.wallpaper = it }
         }
-
-        SCard(stringResource(R.string.st_sampling)) {
+        SwitchRow(stringResource(R.string.st_wallpaper), checked = wall) { wall = it; Prefs.wallpaper = it; UiState.wallpaper = it }
+        SettingRow(stringResource(R.string.st_sampling), when (iv) { "2000" -> stringResource(R.string.iv_2); "3000" -> stringResource(R.string.iv_3); else -> stringResource(R.string.iv_1) }) {
             Chips(
-                listOf("500" to stringResource(R.string.iv_05), "1000" to stringResource(R.string.iv_1), "2000" to stringResource(R.string.iv_2)), iv
+                listOf("1000" to stringResource(R.string.iv_1), "2000" to stringResource(R.string.iv_2), "3000" to stringResource(R.string.iv_3)), iv
             ) { iv = it; Prefs.intervalMs = it.toInt() }
         }
-
-        SCard(stringResource(R.string.st_battery)) {
-            Text(stringResource(R.string.st_battery_desc), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        SettingRow(stringResource(R.string.st_battery), "%.1fx".format(mult / 100f), stringResource(R.string.st_battery_desc)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.st_mult), modifier = Modifier.weight(1f))
                 OutlinedButton(onClick = { mult = (mult - 10).coerceAtLeast(10); Prefs.calMult = mult }) { Text("-") }
                 Text("%.1fx".format(mult / 100f), modifier = Modifier.padding(horizontal = 12.dp))
                 OutlinedButton(onClick = { mult = (mult + 10).coerceAtMost(500); Prefs.calMult = mult }) { Text("+") }
             }
-            ToggleRow(stringResource(R.string.st_dual), null, dual) { dual = it; Prefs.calDual = it }
-            Text(stringResource(R.string.st_unit)); Gap(4)
-            Chips(
-                listOf("auto" to stringResource(R.string.unit_auto), "ua" to "\u00B5A", "ma" to "mA"), unit
-            ) { unit = it; Prefs.calUnit = it }
+            Gap(8)
+            Chips(listOf("auto" to stringResource(R.string.unit_auto), "ua" to "\u00B5A", "ma" to "mA"), unit) {
+                unit = it; Prefs.calUnit = it
+            }
+            SwitchRow(stringResource(R.string.st_dual), checked = dual, divider = false) { dual = it; Prefs.calDual = it }
         }
-
-        SCard {
-            ToggleRow(stringResource(R.string.st_boot), null, boot) { boot = it; Prefs.bootStart = it }
-        }
-
-        SCard(stringResource(R.string.st_about)) {
-            Text(stringResource(R.string.about_text))
-            Gap(6)
-            Text(stringResource(R.string.about_version, BuildConfig.VERSION_NAME), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        SwitchRow(stringResource(R.string.st_boot), checked = boot) { boot = it; Prefs.bootStart = it }
+        Gap(16)
+        Text(stringResource(R.string.about_text), fontSize = 12.sp, color = muted)
+        Text(stringResource(R.string.about_version, BuildConfig.VERSION_NAME), fontSize = 12.sp, color = muted)
     }
 }
 
@@ -174,27 +182,34 @@ private fun DeviceScreen(onBack: () -> Unit) {
     }
     BackHandler(onBack = onBack)
     val list = caps
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp)) {
         TextButton(onClick = onBack) { Text("\u2039 " + stringResource(R.string.rec_back)) }
-        SCard(stringResource(R.string.st_phone)) {
-            DeviceInfo.basics(ctx).forEach { KV(stringResource(it.first), it.second) }
-        }
-        SCard(stringResource(R.string.dev_support)) {
-            if (list == null) {
-                Text(stringResource(R.string.dev_checking), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                list.forEach { (label, status) ->
-                    KV(stringResource(label), stringResource(when (status) {
+        Text(stringResource(R.string.st_phone), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Gap(8)
+        DeviceInfo.basics(ctx).forEach { KV(stringResource(it.first), it.second) }
+        SectionLabel(stringResource(R.string.dev_support))
+        if (list == null) {
+            Text(stringResource(R.string.dev_checking), color = muted, modifier = Modifier.padding(vertical = 10.dp))
+        } else {
+            list.forEachIndexed { i, (label, status) ->
+                ListRow(
+                    stringResource(label), divider = i > 0,
+                    value = stringResource(when (status) {
                         0 -> R.string.cap_ok
                         1 -> R.string.cap_needs
+                        3 -> R.string.cap_freq_only
                         else -> R.string.cap_no
-                    }))
-                }
-                Gap(6)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { run++ }) { Text(stringResource(R.string.dev_again)) }
-                }
+                    }),
+                    valueColor = when (status) {
+                        0 -> MaterialTheme.colorScheme.secondary
+                        3 -> MaterialTheme.colorScheme.primary
+                        else -> muted
+                    }
+                )
             }
+            TextButton(onClick = { run++ }) { Text(stringResource(R.string.dev_again)) }
         }
     }
 }
+

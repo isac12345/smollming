@@ -4,16 +4,15 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedVisibility
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,6 +44,7 @@ fun RecordsScreen() {
     val recs by RecordStore.records.collectAsStateWithLifecycle()
     var sel by rememberSaveable { mutableStateOf<String?>(null) }
     var metric by rememberSaveable { mutableStateOf("fps") }
+    var more by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<Record?>(null) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         val r = pending
@@ -58,68 +58,72 @@ fun RecordsScreen() {
     val rec = recs.firstOrNull { it.id == sel }
     BackHandler(enabled = rec != null) { sel = null }
     val fmt = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp)) {
         if (rec == null) {
-            Text(stringResource(R.string.rec_count, recs.size), fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Gap(10)
-            if (recs.isEmpty()) {
-                Text(stringResource(R.string.rec_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            recs.forEach { r ->
-                SCard(modifier = Modifier.clickable { sel = r.id }) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(r.label, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                fmt.format(Date(r.startedAt)) + " \u00B7 " + clock(r.samples.last().t),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Text("%.0f FPS".format(r.stats().avg), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(stringResource(R.string.tab_fps), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.rec_count, recs.size), fontSize = 12.sp, color = muted)
+            Gap(8)
+            if (recs.isEmpty()) Text(stringResource(R.string.rec_empty), color = muted)
+            recs.forEachIndexed { i, r ->
+                ListRow(
+                    r.label, fmt.format(Date(r.startedAt)) + " \u00B7 " + clock(r.samples.last().t),
+                    divider = i > 0, onClick = { sel = r.id; more = false },
+                    trailing = {
+                        Text("%.0f".format(r.stats().avg), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text(" fps", color = muted)
                     }
-                }
+                )
             }
         } else {
             val st = rec.stats()
             TextButton(onClick = { sel = null }) { Text("\u2039 " + stringResource(R.string.rec_back)) }
-            SCard(rec.label) {
-                Text(fmt.format(Date(rec.startedAt)), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Gap(6)
-                Chips(
-                    listOf(
-                        "fps" to stringResource(R.string.m_fps), "cpu" to stringResource(R.string.m_cpu),
-                        "gpu" to stringResource(R.string.m_gpu), "power" to stringResource(R.string.m_power),
-                        "temp" to stringResource(R.string.m_temp)
-                    ), metric
-                ) { metric = it }
-                Gap(8)
-                LineChart(
-                    when (metric) {
-                        "cpu" -> rec.samples.map { it.cpu }
-                        "gpu" -> rec.samples.map { it.gpu }
-                        "power" -> rec.samples.map { it.power }
-                        "temp" -> rec.samples.map { it.temp }
-                        else -> rec.samples.map { it.fps }
-                    }
-                )
+            Text(rec.label + " \u00B7 " + fmt.format(Date(rec.startedAt)), fontSize = 12.sp, color = muted)
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("%.1f".format(st.avg), fontSize = 44.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1.3).sp)
+                Text(stringResource(R.string.rec_avg_unit), color = muted, modifier = Modifier.padding(start = 6.dp, bottom = 9.dp))
             }
-            SCard {
-                KV(stringResource(R.string.rec_avg), "%.1f FPS".format(st.avg))
-                KV(stringResource(R.string.rec_max), "%.0f".format(st.max))
-                KV(stringResource(R.string.rec_min), "%.0f".format(st.min))
-                KV(stringResource(R.string.rec_low1), "%.1f".format(st.low1))
-                KV(stringResource(R.string.rec_low5), "%.1f".format(st.low5))
-                KV(stringResource(R.string.rec_jank), st.jank.toString())
-                KV(stringResource(R.string.rec_duration), clock(st.seconds))
+            Gap(6)
+            TextTabs(
+                listOf(
+                    "fps" to stringResource(R.string.m_fps), "cpu" to stringResource(R.string.m_cpu),
+                    "gpu" to stringResource(R.string.m_gpu), "power" to stringResource(R.string.m_power),
+                    "temp" to stringResource(R.string.m_temp)
+                ), metric
+            ) { metric = it }
+            Gap(8)
+            LineChart(
+                when (metric) {
+                    "cpu" -> rec.samples.map { it.cpu }
+                    "gpu" -> rec.samples.map { it.gpu }
+                    "power" -> rec.samples.map { it.power }
+                    "temp" -> rec.samples.map { it.temp }
+                    else -> rec.samples.map { it.fps }
+                }
+            )
+            Gap(8)
+            ListRow(stringResource(R.string.rec_low1), value = "%.1f".format(st.low1), divider = false)
+            ListRow(stringResource(R.string.rec_jank), value = st.jank.toString())
+            ListRow(stringResource(R.string.rec_duration), value = clock(st.seconds))
+            AnimatedVisibility(more) {
+                Column {
+                    ListRow(stringResource(R.string.rec_low5), value = "%.1f".format(st.low5))
+                    ListRow(stringResource(R.string.rec_max), value = "%.0f".format(st.max))
+                    ListRow(stringResource(R.string.rec_min), value = "%.0f".format(st.min))
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { more = !more }) {
+                    Text(stringResource(if (more) R.string.more_hide else R.string.more_show), color = muted)
+                }
+                TextButton(onClick = {
                     pending = rec
                     export.launch("smollming_${rec.label.replace(Regex("[^A-Za-z0-9]+"), "_")}_${rec.startedAt / 1000}.csv")
                 }) { Text(stringResource(R.string.rec_export)) }
-                OutlinedButton(onClick = { RecordStore.delete(rec.id); sel = null }) { Text(stringResource(R.string.rec_delete)) }
+                TextButton(onClick = { RecordStore.delete(rec.id); sel = null }) {
+                    Text(stringResource(R.string.rec_delete), color = muted)
+                }
             }
         }
     }

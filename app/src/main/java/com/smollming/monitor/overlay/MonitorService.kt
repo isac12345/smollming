@@ -5,7 +5,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
@@ -16,6 +18,7 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.smollming.monitor.MainActivity
 import com.smollming.monitor.R
+import com.smollming.monitor.core.AppState
 import com.smollming.monitor.core.LocaleHelper
 import com.smollming.monitor.core.Prefs
 import com.smollming.monitor.data.Event
@@ -32,6 +35,9 @@ import kotlinx.coroutines.launch
 class MonitorService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var om: OverlayManager
+    private val screenRx = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { Monitor.setScreen(i.action == Intent.ACTION_SCREEN_ON) }
+    }
 
     override fun attachBaseContext(base: Context) { super.attachBaseContext(LocaleHelper.wrap(base)) }
     override fun onBind(intent: Intent?): IBinder? = null
@@ -40,6 +46,14 @@ class MonitorService : Service() {
         super.onCreate()
         goForeground()
         om = OverlayManager(this)
+        ContextCompat.registerReceiver(
+            this, screenRx,
+            IntentFilter().apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF) },
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        scope.launch {
+            combine(AppState.uiVisible, AppState.floatingTab) { v, f -> v && !f }.collect { om.setHidden(it) }
+        }
         scope.launch {
             combine(Monitor.snapshot, Monitor.recording) { s, r -> s to r }.collect { (s, r) -> om.update(s, r) }
         }
@@ -65,12 +79,13 @@ class MonitorService : Service() {
             return START_NOT_STICKY
         }
         om.sync()
-        Monitor.need("service", Needs(fps = Prefs.ovFps || (Prefs.ovLoad && Prefs.showFps), threads = Prefs.ovThread))
+        Monitor.need("service", Needs(fps = Prefs.ovLoad && Prefs.showFps, threads = Prefs.ovThread, fg = Prefs.ovFps || Prefs.ovThread))
         return START_STICKY
     }
 
     override fun onDestroy() {
         Monitor.need("service", null)
+        try { unregisterReceiver(screenRx) } catch (_: Exception) {}
         if (::om.isInitialized) om.removeAll()
         scope.cancel()
         super.onDestroy()

@@ -69,18 +69,20 @@ object DeviceInfo {
         )
     }
 
-    /** (label resource, status) where status: 0 works, 1 needs Shizuku/Root, 2 not supported. */
+    /** (label resource, status) where status: 0 works, 1 needs Shizuku/Root, 2 not supported, 3 speed only. */
     fun probe(ctx: Context): List<Pair<Int, Int>> {
         val ok = Sampler(ctx.applicationContext).probe()
         val basic = Access.level == Level.BASIC
-        val local = setOf("ram", "power")
-        fun st(k: String) = if (ok[k] == true) 0 else if (basic && k !in local) 1 else 2
+        fun st(k: String, local: Boolean = false) = if (ok[k] == true) 0 else if (basic && !local) 1 else 2
+        val gpu = when {
+            ok["gpu_load"] == true && ok["gpu_freq"] == true -> 0
+            ok["gpu_freq"] == true -> 3
+            else -> st("gpu_freq")
+        }
         return listOf(
-            R.string.cap_cpu_load to st("cpu_load"), R.string.cap_cpu_freq to st("cpu_freq"),
-            R.string.cap_ram to st("ram"), R.string.cap_gpu_load to st("gpu_load"),
-            R.string.cap_gpu_freq to st("gpu_freq"), R.string.cap_temp to st("temp"),
-            R.string.cap_power to st("power"), R.string.cap_apps to st("apps"),
-            R.string.cap_fps to st("fps"), R.string.cap_threads to st("threads")
+            R.string.cap_mem_batt to st("mem", true), R.string.cap_cpu to st("cpu"),
+            R.string.cap_gpu to gpu, R.string.cap_temp to st("temp"),
+            R.string.cap_apps to st("apps"), R.string.cap_fps to st("fps")
         )
     }
 }

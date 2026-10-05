@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.smollming.monitor.access.Access
+import com.smollming.monitor.core.AppState
 import com.smollming.monitor.core.LocaleHelper
 import com.smollming.monitor.core.Prefs
 import com.smollming.monitor.ui.AppBackground
@@ -28,6 +29,9 @@ class MainActivity : ComponentActivity() {
             SmollmingTheme { AppBackground { Root() } }
         }
     }
+
+    override fun onStart() { super.onStart(); AppState.uiVisible.value = true }
+    override fun onStop() { AppState.uiVisible.value = false; super.onStop() }
 
     override fun onResume() {
         super.onResume()

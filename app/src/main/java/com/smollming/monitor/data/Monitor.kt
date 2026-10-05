@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 /**
  * Shared sampling loop. Screens and the floating service register what they need
@@ -23,7 +24,15 @@ object Monitor {
 
     private lateinit var app: Context
     private lateinit var sampler: Sampler
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // One background-priority thread does all sampling, so it never fights with a game for CPU.
+    private val dispatcher = Executors.newSingleThreadExecutor { r ->
+        Thread({
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            r.run()
+        }, "smollming-sampler")
+    }.asCoroutineDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    @Volatile private var screenOn = true
     private val needs = ConcurrentHashMap<String, Needs>()
     private var job: Job? = null
     private val recSamples = ArrayList<Sample>()
@@ -31,6 +40,9 @@ object Monitor {
     private var recLabel = ""
     private var recStart = 0L
     private var recIv = 1000
+
+    /** Sampling pauses while the screen is off. */
+    fun setScreen(on: Boolean) { screenOn = on }
 
     fun init(ctx: Context) {
         app = ctx.applicationContext
@@ -51,15 +63,18 @@ object Monitor {
     private suspend fun loop() {
         var tick = 0
         while (currentCoroutineContext().isActive && needs.isNotEmpty()) {
+            if (!screenOn) { delay(2000); continue }
             val t0 = SystemClock.elapsedRealtime()
-            val vals = needs.values
+            val vals = needs.values.toList()
+            val rec = recording.value != null
             val n = Needs(
                 procs = vals.any { it.procs },
-                fps = vals.any { it.fps } || recording.value != null,
-                threads = vals.any { it.threads }
+                fps = vals.any { it.fps } || rec,
+                threads = vals.any { it.threads },
+                fg = vals.any { it.fg } || rec
             )
             try {
-                val s = withContext(Dispatchers.IO) { sampler.sample(n, tick) }
+                val s = sampler.sample(n, tick)
                 snapshot.value = s
                 onSample(s)
             } catch (e: CancellationException) {
@@ -67,7 +82,7 @@ object Monitor {
             } catch (e: Exception) {
             }
             tick++
-            delay(maxOf(100L, Prefs.intervalMs - (SystemClock.elapsedRealtime() - t0)))
+            delay(maxOf(200L, Prefs.intervalMs.coerceIn(1000, 3000) - (SystemClock.elapsedRealtime() - t0)))
         }
     }
 

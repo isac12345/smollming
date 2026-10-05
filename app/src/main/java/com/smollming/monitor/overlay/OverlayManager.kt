@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.TextView
@@ -35,6 +36,10 @@ class OverlayManager(private val ctx: Context) {
             x = Prefs.posX(key, defX); y = Prefs.posY(key, defY)
         }
         var attached = false
+        private var last = ""
+
+        /** Only touch the view when the text really changed, so nothing is re-measured needlessly. */
+        fun setText(t: String) { if (t != last) { last = t; tv.text = t } }
 
         init {
             var sx = 0; var sy = 0; var tx = 0f; var ty = 0f; var moved = false
@@ -64,6 +69,7 @@ class OverlayManager(private val ctx: Context) {
 
         fun show() {
             style()
+            tv.visibility = if (hidden) View.GONE else View.VISIBLE
             if (!attached) { try { wm.addView(tv, lp); attached = true } catch (_: Exception) {} }
         }
 
@@ -78,6 +84,14 @@ class OverlayManager(private val ctx: Context) {
         com.smollming.monitor.data.Monitor.toggleRecord()
     }
     private var capRed: Boolean? = null
+    private var hidden = false
+
+    /** Hide the panels while the Smollming window itself is open. */
+    fun setHidden(h: Boolean) {
+        hidden = h
+        val v = if (h) View.GONE else View.VISIBLE
+        loadP.tv.visibility = v; thrP.tv.visibility = v; capP.tv.visibility = v
+    }
 
     /** Add or remove panels to match the current settings and re-apply their look. */
     fun sync() {
@@ -89,30 +103,16 @@ class OverlayManager(private val ctx: Context) {
     fun removeAll() { loadP.hide(); thrP.hide(); capP.hide() }
 
     fun update(s: Snapshot, rec: RecState?) {
-        if (Prefs.ovLoad) loadP.tv.text = loadText(s)
-        if (Prefs.ovThread) thrP.tv.text = threadText(s)
+        if (Prefs.ovLoad) loadP.setText(loadPanelText(s))
+        if (Prefs.ovThread) thrP.setText(threadText(s))
         if (Prefs.ovFps) {
-            capP.tv.text = capText(s, rec)
+            capP.setText(capText(s, rec))
             val red = rec != null
             if (capRed != red) { capRed = red; capP.style(red) }
         }
     }
 
     private fun f0(v: Float?) = v?.let { "%.0f".format(it) } ?: "--"
-
-    private fun loadText(s: Snapshot): String {
-        val l = ArrayList<String>()
-        if (Prefs.showFps) l.add("FPS " + f0(s.fps) + (s.frameMs?.let { " (%.1f ms)".format(it) } ?: ""))
-        if (Prefs.showCpu) {
-            val mhz = s.clusters.maxOfOrNull { it.freqMhz ?: 0 }?.takeIf { it > 0 }
-            l.add("CPU " + f0(s.cpuPct) + "%" + (mhz?.let { " $it MHz" } ?: ""))
-        }
-        if (Prefs.showGpu) l.add("GPU " + f0(s.gpuPct) + "%" + (s.gpuMhz?.let { " $it MHz" } ?: ""))
-        if (Prefs.showRam) l.add("RAM %.1f/%.1f GB".format(s.ramUsedMb / 1024f, s.ramTotalMb / 1024f))
-        if (Prefs.showPower) l.add("PWR " + (s.powerW?.let { "%.1f".format(it) } ?: "--") + " W")
-        if (Prefs.showTemp) l.add("TEMP " + f0(s.socTempC ?: s.battTempC) + " C")
-        return if (l.isEmpty()) "--" else l.joinToString("\n")
-    }
 
     private fun threadText(s: Snapshot): String {
         val sb = StringBuilder("APP ").append(s.fgLabel ?: "--").append('\n')
@@ -126,7 +126,7 @@ class OverlayManager(private val ctx: Context) {
 
     private fun capText(s: Snapshot, rec: RecState?): String {
         val fps = f0(s.fps) + " FPS"
-        if (rec == null) return "\u25CF REC  $fps"
+        if (rec == null) return if (s.fps != null) "\u25CF REC  $fps" else "\u25CF REC"
         val sec = ((SystemClock.elapsedRealtime() - rec.startMs) / 1000).toInt()
         return "\u25A0 %02d:%02d  %s".format(sec / 60, sec % 60, fps)
     }

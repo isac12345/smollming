@@ -1,1 +1,1 @@
-for p in @PIDS@; do echo "$p $(tr '\000' ' ' < /proc/$p/cmdline)"; done
+for p in @PIDS@; do n=""; read -r n < /proc/$p/cmdline; echo "$p $n"; done

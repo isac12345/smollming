@@ -19,18 +19,23 @@ private class FpsRes(val fps: Float, val frameMs: Float?, val jank: Int)
 private class StatRec(val pid: Int, val comm: String, val ppid: Int, val ticks: Long, val core: Int)
 
 /**
- * Reads one snapshot of the phone. Everything is READ-ONLY: files under /proc and /sys,
- * `dumpsys` output and battery APIs. Nothing is ever written.
+ * Reads one snapshot of the phone. READ-ONLY: files under /proc and /sys, a little dumpsys for FPS,
+ * and battery APIs. Each tick is ONE shell round trip made of shell builtins (no extra processes).
+ * Heavier items run less often: chip temperature every 5 ticks, app list every 3, front app every 3.
  */
 class Sampler(private val ctx: Context) {
     private val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
     private val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    private val myPid = android.os.Process.myPid()
 
     private var clusters: List<Cluster> = emptyList()
-    private var topoLevel: Level? = null
+    private var setupLevel: Level? = null
+    private var baseScript = ""
+    private var seq = 0
     private var prevStat = HashMap<String, LongArray>()
     private var prevProc = HashMap<Int, Long>()
     private var prevProcNs = 0L
+    private var lastProcs: List<ProcLoad> = emptyList()
     private var prevThr = HashMap<Int, Long>()
     private var prevThrNs = 0L
     private var prevThrPid = -1
@@ -38,20 +43,27 @@ class Sampler(private val ctx: Context) {
     private val labelCache = HashMap<String, String>()
     private var fgPkg: String? = null
     private var fgPid = -1
+    private var fgMiss = 0
     private val layerCache = HashMap<String, String>()
+    private val layerTry = HashMap<String, Int>()
     private val lastTs = HashMap<String, Long>()
-    private val gfx = HashMap<String, LongArray>()
     private var lastSoc: Float? = null
+    private var lastPower: Float? = null
 
     fun sample(n: Needs, tick: Int): Snapshot {
+        seq++
         val ses = Access.session()
         val lvl = Access.level
-        if (clusters.isEmpty() || topoLevel != lvl) loadTopology(ses, lvl)
+        if (clusters.isEmpty() || setupLevel != lvl) discover(ses, lvl)
         val nowNs = System.nanoTime()
+        val priv = lvl != Level.BASIC
 
-        val script = StringBuilder(Scripts.base)
-        if (tick % 3 == 0) script.append('\n').append(Scripts.therm)
-        if (n.procs) script.append('\n').append(Scripts.procs)
+        val script = StringBuilder(baseScript)
+        if (tick % 5 == 0) script.append('\n').append(Scripts.therm)
+        val wantProcs = n.procs && tick % 3 == 0
+        if (wantProcs) script.append('\n').append(Scripts.procs)
+        val wantFg = priv && (n.fps || n.threads || n.fg) && (tick % 3 == 0 || fgPkg == null)
+        if (wantFg) script.append('\n').append(Scripts.fg)
         val sec = parseSections(ses.exec(script.toString(), 6000) ?: "")
 
         // ---- CPU load (needs /proc/stat) and speed
@@ -111,22 +123,21 @@ class Sampler(private val ctx: Context) {
         val swapTot = (mi["SwapTotal"] ?: 0L) / 1024
         val swapUsed = swapTot - (mi["SwapFree"] ?: 0L) / 1024
 
-        // ---- GPU
+        // ---- GPU (nodes were discovered once; load is optional, speed is shown alone when load is missing)
         var gpuPct: Float? = null; var gpuMhz: Int? = null; var busy: Float? = null
         for (l in sec["GPU"].orEmpty()) {
             val p = l.trim().split(WS)
             if (p.size < 2) continue
             val v = p[1].toLongOrNull() ?: continue
             when (p[0]) {
-                "LOAD" -> if (gpuPct == null) gpuPct = v.toFloat().coerceIn(0f, 100f)
+                "LOAD" -> if (gpuPct == null && v in 0L..100L) gpuPct = v.toFloat()
                 "FREQ" -> if (gpuMhz == null) gpuMhz = hzToMhz(v)
                 "BUSY" -> { val t = p.getOrNull(2)?.toLongOrNull() ?: 0L; if (t > 0) busy = (v.toFloat() / t * 100f).coerceIn(0f, 100f) }
             }
         }
         if (gpuPct == null) gpuPct = busy
 
-        // ---- Temperature
-        if (tick % 3 == 0) lastSoc = parseTherm(sec["THERM"].orEmpty())
+        if (tick % 5 == 0) lastSoc = parseTherm(sec["THERM"].orEmpty())
 
         // ---- Battery
         val bi = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -136,73 +147,75 @@ class Sampler(private val ctx: Context) {
         val battTemp = if (bt == null || bt == Int.MIN_VALUE) null else bt / 10f
         val status = bi?.getIntExtra(BatteryManager.EXTRA_STATUS, 0) ?: 0
         val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+        if (tick % 2 == 0) lastPower = power(bi)
 
-        // ---- Front app, FPS, threads (need Shizuku or Root)
+        // ---- Front app (from the shell snapshot), FPS, threads: Shizuku or Root only
+        if (wantFg) parseFg(sec["FG"].orEmpty())
         var fps: Float? = null; var frameMs: Float? = null; var jank: Int? = null
         var threads: List<ThreadLoad> = emptyList()
-        if ((n.fps || n.threads) && lvl != Level.BASIC) {
-            if (tick % 10 == 0) fgPid = -1
-            if (tick % 2 == 0 || fgPkg == null) detectFg(ses)
-            val pkg = fgPkg
-            if (n.fps && pkg != null && pkg != ctx.packageName) {
-                sampleFps(ses, pkg, nowNs)?.let { fps = it.fps; frameMs = it.frameMs; jank = it.jank }
-            }
-            if (n.threads && pkg != null && pkg != ctx.packageName && fgPid > 0) {
-                threads = sampleThreads(ses, fgPid, nowNs)
-            }
+        val pkg = fgPkg
+        if (priv && pkg != null && pkg != ctx.packageName) {
+            if (n.fps) sampleFps(ses, pkg)?.let { fps = it.fps; frameMs = it.frameMs; jank = it.jank }
+            if (n.threads && fgPid > 0) threads = sampleThreads(ses, fgPid, nowNs)
         }
-        val procs = if (n.procs) parseProcs(sec["PROCS"].orEmpty(), nowNs, ses) else emptyList()
-        val fg = if (lvl != Level.BASIC) fgPkg else null
+        if (wantProcs) lastProcs = parseProcs(sec["PROCS"].orEmpty(), nowNs, ses)
 
         return Snapshot(
             cpuPct = cpuTotal, cpuEstimated = est, clusters = cl,
             ramUsedMb = used.toInt(), ramTotalMb = tot.toInt(), swapUsedMb = swapUsed.toInt(), swapTotalMb = swapTot.toInt(),
             gpuPct = gpuPct, gpuMhz = gpuMhz,
-            powerW = power(bi), charging = charging, battPct = pct, battTempC = battTemp, socTempC = lastSoc,
-            fps = fps, frameMs = frameMs, jank = jank, fgPackage = fg, fgLabel = fg?.let { labelFor(it) },
-            procs = procs, threads = threads
+            powerW = lastPower, charging = charging, battPct = pct, battTempC = battTemp, socTempC = lastSoc,
+            fps = fps, frameMs = frameMs, jank = jank,
+            fgPackage = if (priv) fgPkg else null, fgLabel = if (priv) fgPkg?.let { labelFor(it) } else null,
+            procs = if (n.procs) lastProcs else emptyList(), threads = threads
         )
     }
 
     /** Which features work on this phone, used by the "This phone" screen. */
     fun probe(): Map<String, Boolean> {
         val ses = Access.session()
-        sample(Needs(procs = true), 0)
+        sample(Needs(procs = true, fg = true), 0)
         Thread.sleep(700)
-        val b = sample(Needs(procs = true), 3)
-        if (Access.level != Level.BASIC) detectFg(ses)
-        val sf = Access.level != Level.BASIC && (ses.exec("dumpsys SurfaceFlinger --list | head -n 2") ?: "").isNotBlank()
+        val b = sample(Needs(procs = true, fg = true), 3)
+        val priv = Access.level != Level.BASIC
+        val sf = priv && (ses.exec("dumpsys SurfaceFlinger --list | head -n 2") ?: "").isNotBlank()
         return mapOf(
-            "cpu_load" to (b.cpuPct != null && !b.cpuEstimated),
-            "cpu_freq" to b.clusters.any { it.freqMhz != null },
-            "ram" to (b.ramTotalMb > 0),
+            "mem" to (b.ramTotalMb > 0 && b.powerW != null),
+            "cpu" to (b.cpuPct != null && !b.cpuEstimated && b.clusters.any { it.freqMhz != null }),
             "gpu_load" to (b.gpuPct != null),
             "gpu_freq" to (b.gpuMhz != null),
             "temp" to (b.socTempC != null),
-            "power" to (b.powerW != null),
             "apps" to b.procs.isNotEmpty(),
-            "fps" to (fgPkg != null && sf),
-            "threads" to (fgPkg != null && fgPid > 0)
+            "fps" to (fgPkg != null && fgPid > 0 && sf)
         )
     }
 
     // ------------------------------------------------------------------ helpers
 
-    private fun loadTopology(ses: ShellSession, lvl: Level) {
+    /** Runs once per access level: CPU clusters and GPU nodes (any GPU, not only Mali). */
+    private fun discover(ses: ShellSession, lvl: Level) {
         val rows = ArrayList<Pair<Int, Int>>()
         for (l in (ses.exec(Scripts.topo) ?: "").lineSequence()) {
             val p = l.trim().split(WS)
             val id = p.getOrNull(0)?.removePrefix("cpu")?.toIntOrNull() ?: continue
             rows.add(id to (p.getOrNull(1)?.toIntOrNull() ?: 0))
         }
-        if (rows.isEmpty()) {
-            val n = Runtime.getRuntime().availableProcessors()
-            clusters = listOf(Cluster((0 until n).toList(), 0))
+        clusters = if (rows.isEmpty()) {
+            listOf(Cluster((0 until Runtime.getRuntime().availableProcessors()).toList(), 0))
         } else {
-            clusters = rows.groupBy({ it.second }, { it.first }).entries
-                .sortedBy { it.key }.map { Cluster(it.value.sorted(), it.key) }
+            rows.groupBy({ it.second }, { it.first }).entries.sortedBy { it.key }.map { Cluster(it.value.sorted(), it.key) }
         }
-        topoLevel = lvl
+        val loads = ArrayList<String>(); val freqs = ArrayList<String>()
+        for (l in (ses.exec(Scripts.gpu) ?: "").lineSequence()) {
+            val t = l.trim()
+            if (t.startsWith("DF ")) freqs.add(t.substring(3).trim())
+            else if (t.startsWith("LN ")) loads.add(t.substring(3).trim())
+        }
+        loads.addAll(DEFAULT_LOAD); freqs.addAll(DEFAULT_FREQ)
+        baseScript = Scripts.base
+            .replace("@GPULOAD@", loads.distinct().take(12).joinToString(" "))
+            .replace("@GPUFREQ@", freqs.distinct().take(12).joinToString(" "))
+        setupLevel = lvl
     }
 
     private fun hzToMhz(v: Long): Int = when {
@@ -239,6 +252,28 @@ class Sampler(private val ctx: Context) {
 
     private fun labelFor(pkg: String): String = labelCache.getOrPut(pkg) { appLabel(ctx, pkg) }
 
+    /** The app in front is the process with oom_score_adj 0 that sits in the top-app group. No dumpsys needed. */
+    private fun parseFg(lines: List<String>) {
+        var best: Triple<Int, Boolean, String>? = null
+        for (l in lines) {
+            val p = l.trim().split(WS, 4)
+            if (p.size < 4 || p[0] != "FG") continue
+            val pid = p[1].toIntOrNull() ?: continue
+            val top = p[2] == "1"
+            val name = p[3].trim().substringBefore(' ')
+            if (!PKG_RE.matches(name)) continue
+            val pkg = name.substringBefore(':')
+            if (pkg == "com.android.systemui") continue
+            if (best == null || (top && !best.second)) best = Triple(pid, top, pkg)
+        }
+        if (best != null) {
+            fgMiss = 0
+            if (best.third != fgPkg || best.first != fgPid) { fgPkg = best.third; fgPid = best.first }
+        } else if (++fgMiss >= 2) {
+            fgPkg = null; fgPid = -1
+        }
+    }
+
     private fun statLine(l: String): StatRec? {
         val i = l.lastIndexOf(") "); val j = l.indexOf(" (")
         if (i < 0 || j < 0) return null
@@ -251,12 +286,18 @@ class Sampler(private val ctx: Context) {
         )
     }
 
+    // Lines look like "pid (comm) ppid utime stime" (already trimmed by cut in the shell).
     private fun parseProcs(lines: List<String>, nowNs: Long, ses: ShellSession): List<ProcLoad> {
         val cur = HashMap<Int, Long>(); val comm = HashMap<Int, String>()
         for (l in lines) {
-            val r = statLine(l) ?: continue
-            if (r.ppid == 2 || r.pid == 2) continue   // skip kernel threads
-            cur[r.pid] = r.ticks; comm[r.pid] = r.comm
+            val t = l.split(' ')
+            if (t.size != 5 || !t[1].endsWith(")")) continue
+            val pid = t[0].toIntOrNull() ?: continue
+            val ppid = t[2].toIntOrNull() ?: continue
+            if (ppid == 2 || pid == 2 || pid == myPid) continue   // kernel threads and ourselves
+            val ut = t[3].toLongOrNull() ?: continue
+            val st = t[4].toLongOrNull() ?: continue
+            cur[pid] = ut + st; comm[pid] = t[1].removePrefix("(").removeSuffix(")")
         }
         val dt = (nowNs - prevProcNs) / 1e9
         val out = ArrayList<ProcLoad>()
@@ -268,9 +309,10 @@ class Sampler(private val ctx: Context) {
             }
         }
         prevProc = cur; prevProcNs = nowNs
-        val top = out.sortedByDescending { it.cpuPct }.take(5)
+        val top = out.sortedByDescending { it.cpuPct }.take(8)
         resolveNames(top.map { it.pid }, ses)
         return top.map { it.copy(name = nameCache[it.pid] ?: it.name) }
+            .filter { it.name !in IGNORE_PROC }.take(5)
     }
 
     private fun resolveNames(pids: List<Int>, ses: ShellSession) {
@@ -286,26 +328,19 @@ class Sampler(private val ctx: Context) {
         if (nameCache.size > 600) nameCache.clear()
     }
 
-    private fun detectFg(ses: ShellSession) {
-        val out = ses.exec("dumpsys activity activities | grep -m1 -E 'topResumedActivity=|mResumedActivity:|ResumedActivity:'") ?: return
-        val pkg = FG_RE.find(out)?.groupValues?.get(1)
-        if (pkg != fgPkg) { fgPkg = pkg; fgPid = -1 }
-        if (pkg != null && fgPid < 0) fgPid = ses.exec("pidof -s $pkg")?.trim()?.toIntOrNull() ?: -1
-    }
-
-    private fun sampleFps(ses: ShellSession, pkg: String, nowNs: Long): FpsRes? {
+    private fun sampleFps(ses: ShellSession, pkg: String): FpsRes? {
         var layer = layerCache[pkg]
         if (layer == null) {
-            layer = pickLayer((ses.exec("dumpsys SurfaceFlinger --list | grep -F '$pkg'") ?: "").lines())
-            if (layer != null) layerCache[pkg] = layer
+            val at = layerTry[pkg] ?: -100
+            if (seq - at < 5) return null          // do not list layers more than once per 5 samples
+            layerTry[pkg] = seq
+            layer = pickLayer((ses.exec("dumpsys SurfaceFlinger --list | grep -F '$pkg'") ?: "").lines()) ?: return null
+            layerCache[pkg] = layer
         }
-        if (layer != null) {
-            val out = ses.exec("dumpsys SurfaceFlinger --latency '${layer.replace("'", "'\\''")}'")
-            val r = out?.let { parseLatency(pkg, it) }
-            if (r != null) return r
-            layerCache.remove(pkg)
-        }
-        return gfxFps(ses, pkg, nowNs)
+        val out = ses.exec("dumpsys SurfaceFlinger --latency '${layer.replace("'", "'\\''")}'")
+        val r = out?.let { parseLatency(pkg, it) }
+        if (r == null) layerCache.remove(pkg)
+        return r
     }
 
     private fun pickLayer(lines: List<String>): String? {
@@ -337,20 +372,6 @@ class Sampler(private val ctx: Context) {
         return FpsRes(((win.size - 1) * 1e9 / span).toFloat(), (d.average() / 1e6).toFloat(), d.count { it > med * 2 })
     }
 
-    // Fallback for normal (HWUI) apps: count rendered frames reported by gfxinfo.
-    private fun gfxFps(ses: ShellSession, pkg: String, nowNs: Long): FpsRes? {
-        val out = ses.exec("dumpsys gfxinfo $pkg | grep -E 'Total frames rendered|Janky frames'") ?: return null
-        val frames = Regex("Total frames rendered:\\s*(\\d+)").find(out)?.groupValues?.get(1)?.toLongOrNull() ?: return null
-        val jk = Regex("Janky frames:\\s*(\\d+)").find(out)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
-        val p = gfx[pkg]
-        gfx[pkg] = longArrayOf(frames, jk, nowNs)
-        if (p == null) return null
-        val dt = (nowNs - p[2]) / 1e9
-        if (dt <= 0.2) return null
-        val f = ((frames - p[0]) / dt).toFloat().coerceAtLeast(0f)
-        return FpsRes(f, if (f > 0) 1000f / f else null, (jk - p[1]).toInt().coerceAtLeast(0))
-    }
-
     private fun sampleThreads(ses: ShellSession, pid: Int, nowNs: Long): List<ThreadLoad> {
         val out = ses.exec("cat /proc/$pid/task/[0-9]*/stat") ?: return emptyList()
         val cur = HashMap<Int, Long>(); val info = HashMap<Int, StatRec>()
@@ -371,7 +392,15 @@ class Sampler(private val ctx: Context) {
     companion object {
         private val WS = Regex("\\s+")
         private val FREQ_RE = Regex("cpu(\\d+)/")
-        private val FG_RE = Regex("u\\d+\\s+([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+)/")
+        private val PKG_RE = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+(:[A-Za-z0-9_.]+)?")
         private val HOT = listOf("cpu", "soc", "tsens", "cluster", "big", "little", "gold", "silver", "prime")
+        private val IGNORE_PROC = setOf("sh", "su", "cat", "cut", "toybox", "mksh")
+        private val DEFAULT_LOAD = listOf(
+            "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage", "/sys/class/misc/mali0/device/utilization",
+            "/sys/kernel/ged/hal/gpu_utilization", "/sys/kernel/gpu/gpu_busy"
+        )
+        private val DEFAULT_FREQ = listOf(
+            "/sys/class/kgsl/kgsl-3d0/gpuclk", "/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq", "/sys/kernel/gpu/gpu_clock"
+        )
     }
 }

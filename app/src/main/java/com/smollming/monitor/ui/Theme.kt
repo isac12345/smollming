@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import com.smollming.monitor.core.UiState
 
+/** One accent colour, neutral surfaces. */
 @Composable
 fun SmollmingTheme(content: @Composable () -> Unit) {
     val dark = when (UiState.theme) {
@@ -16,15 +17,17 @@ fun SmollmingTheme(content: @Composable () -> Unit) {
         else -> isSystemInDarkTheme()
     }
     val scheme = if (dark) darkColorScheme(
-        primary = Color(0xFF8FA0FF), onPrimary = Color(0xFF0C1218), secondary = Color(0xFF3CCDB9),
-        background = Color(0xFF0C1218), onBackground = Color(0xFFE8EEF3),
-        surface = Color(0xFF161F28), onSurface = Color(0xFFE8EEF3),
-        surfaceVariant = Color(0xFF26323E), onSurfaceVariant = Color(0xFF8A9AA9)
+        primary = Color(0xFFEF6A7E), onPrimary = Color(0xFF0B0E12), secondary = Color(0xFF3DBE8B),
+        background = Color(0xFF0B0E12), onBackground = Color(0xFFECEFF3),
+        surface = Color(0xFF181D24), onSurface = Color(0xFFECEFF3),
+        surfaceVariant = Color(0xFF232A33), onSurfaceVariant = Color(0xFF8B95A1),
+        outlineVariant = Color(0x1AFFFFFF)
     ) else lightColorScheme(
-        primary = Color(0xFF4A5BD8), onPrimary = Color.White, secondary = Color(0xFF0E9F8E),
-        background = Color(0xFFE7ECF1), onBackground = Color(0xFF14202B),
-        surface = Color.White, onSurface = Color(0xFF14202B),
-        surfaceVariant = Color(0xFFD8DFE6), onSurfaceVariant = Color(0xFF667585)
+        primary = Color(0xFFD9485F), onPrimary = Color.White, secondary = Color(0xFF2FAE7C),
+        background = Color(0xFFF2F3F5), onBackground = Color(0xFF14181D),
+        surface = Color.White, onSurface = Color(0xFF14181D),
+        surfaceVariant = Color(0xFFE3E6EA), onSurfaceVariant = Color(0xFF6A7480),
+        outlineVariant = Color(0x1A14181D)
     )
     MaterialTheme(colorScheme = scheme, content = content)
 }

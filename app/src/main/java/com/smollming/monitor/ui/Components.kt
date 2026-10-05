@@ -1,8 +1,13 @@
 package com.smollming.monitor.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,22 +16,26 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,10 +43,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -55,31 +66,16 @@ fun levelRes(l: Level): Int = when (l) {
     Level.ROOT -> R.string.mode_root
 }
 
+/** Wallpaper (dimmed) behind everything. Also fixes the default text colour for the whole app. */
 @Composable
 fun AppBackground(content: @Composable BoxScope.() -> Unit) {
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    val bg = MaterialTheme.colorScheme.background
+    Box(Modifier.fillMaxSize().background(bg)) {
         if (UiState.wallpaper) {
             Image(painterResource(R.drawable.wallpaper), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = 0.82f)))
+            Box(Modifier.fillMaxSize().background(bg.copy(alpha = 0.9f)))
         }
-        content()
-    }
-}
-
-@Composable
-fun SCard(title: String? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = modifier.fillMaxWidth().padding(bottom = 10.dp),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
-    ) {
-        Column(Modifier.padding(14.dp)) {
-            if (title != null) {
-                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Gap(8)
-            }
-            content()
-        }
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) { content() }
     }
 }
 
@@ -87,30 +83,138 @@ fun SCard(title: String? = null, modifier: Modifier = Modifier, content: @Compos
 fun Gap(h: Int = 8) { Spacer(Modifier.height(h.dp)) }
 
 @Composable
-fun KV(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-        Text(value, fontWeight = FontWeight.SemiBold)
-    }
+fun SectionLabel(t: String) {
+    Text(t, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 22.dp, bottom = 2.dp))
+}
+
+/** Rounded tile used on the home screen. */
+@Composable
+fun Tile(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Surface(
+        modifier = if (onClick != null) modifier.clip(shape).clickable(onClick = onClick) else modifier,
+        shape = shape,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) { Column(Modifier.padding(14.dp), content = content) }
 }
 
 @Composable
-fun Big(value: String, unit: String = "") {
-    Row(verticalAlignment = Alignment.Bottom) {
-        Text(value, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+fun TLabel(t: String) { Text(t, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+
+@Composable
+fun TValue(v: String, unit: String = "") {
+    Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 2.dp)) {
+        Text(v, fontSize = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.9).sp)
         if (unit.isNotEmpty()) {
-            Text(unit, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, bottom = 5.dp))
+            Text(unit, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 5.dp, bottom = 5.dp))
         }
     }
 }
 
 @Composable
-fun Meter(progress: Float, color: Color) {
-    LinearProgressIndicator(
-        progress = { progress.coerceIn(0f, 1f) },
-        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(6.dp)),
-        color = color, trackColor = MaterialTheme.colorScheme.surfaceVariant
-    )
+fun TSub(t: String) { Text(t, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+
+/** Thin bar. The only animation here is a short ease when the value changes. */
+@Composable
+fun Meter(progress: Float) {
+    val p by animateFloatAsState(progress.coerceIn(0f, 1f), tween(500), label = "meter")
+    Box(Modifier.fillMaxWidth().padding(vertical = 10.dp).height(4.dp).clip(RoundedCornerShape(4.dp))
+        .background(MaterialTheme.colorScheme.outlineVariant)) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(p).background(MaterialTheme.colorScheme.primary))
+    }
+}
+
+@Composable
+fun Sparkline(values: List<Float>, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme.primary
+    Canvas(modifier.fillMaxWidth().height(26.dp)) {
+        if (values.size < 2) return@Canvas
+        val hi = values.max().coerceAtLeast(1f)
+        val path = Path()
+        values.forEachIndexed { i, v ->
+            val x = size.width * i / (values.size - 1)
+            val y = size.height - (v / hi).coerceIn(0f, 1f) * size.height
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(path, c, style = Stroke(width = 3f, cap = StrokeCap.Round))
+    }
+}
+
+@Composable
+fun LineChart(values: List<Float>, modifier: Modifier = Modifier) {
+    val line = MaterialTheme.colorScheme.primary
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val step = if (values.size > 600) values.size / 600 + 1 else 1
+    val v = values.filterIndexed { i, _ -> i % step == 0 }
+    Canvas(modifier.fillMaxWidth().height(130.dp)) {
+        if (v.size < 2) return@Canvas
+        val mx = (v.max() * 1.1f).coerceAtLeast(1f)
+        val w = size.width; val h = size.height
+        for (i in 0..3) { val y = h * i / 3f; drawLine(grid, Offset(0f, y), Offset(w, y), 1f) }
+        val path = Path()
+        v.forEachIndexed { i, x ->
+            val px = w * i / (v.size - 1); val py = h - (x / mx) * h
+            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        }
+        drawPath(path, line, style = Stroke(width = 3f, cap = StrokeCap.Round))
+    }
+}
+
+/** A list row with an optional divider on top. */
+@Composable
+fun ListRow(
+    title: String, sub: String? = null, value: String? = null, divider: Boolean = true,
+    valueColor: Color = Color.Unspecified, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column {
+        if (divider) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(
+            (if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).fillMaxWidth().padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(title)
+                if (sub != null) Text(sub, fontSize = 12.sp, color = muted)
+            }
+            if (value != null) Text(value, color = if (valueColor == Color.Unspecified) muted else valueColor)
+            trailing?.invoke()
+        }
+    }
+}
+
+@Composable
+fun SwitchRow(title: String, sub: String? = null, checked: Boolean, divider: Boolean = true, onChange: (Boolean) -> Unit) {
+    ListRow(title, sub, divider = divider, trailing = {
+        Switch(
+            checked = checked, onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary, checkedThumbColor = Color.White)
+        )
+    })
+}
+
+/** Settings row that opens its options in place. */
+@Composable
+fun SettingRow(title: String, value: String, sub: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val rot by animateFloatAsState(if (open) 90f else 0f, tween(180), label = "chev")
+    ListRow(title, sub, onClick = { open = !open }, trailing = {
+        Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("  \u203A", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.rotate(rot))
+    })
+    AnimatedVisibility(open) { Column(Modifier.padding(bottom = 10.dp), content = content) }
+}
+
+@Composable
+fun KV(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).padding(end = 12.dp))
+        Text(value, fontWeight = FontWeight.Medium)
+    }
 }
 
 @Composable
@@ -129,51 +233,31 @@ fun FieldChip(label: String, initial: Boolean, onChange: (Boolean) -> Unit) {
 }
 
 @Composable
-fun ToggleRow(title: String, desc: String? = null, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title)
-            if (desc != null) Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+fun TextTabs(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        options.forEach { (v, l) ->
+            val on = v == selected
+            Column(Modifier.clickable { onSelect(v) }.padding(vertical = 6.dp)) {
+                Text(l, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                    color = if (on) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(Modifier.padding(top = 4.dp).height(2.dp).width(if (on) 20.dp else 0.dp).background(MaterialTheme.colorScheme.primary))
+            }
         }
-        Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 
+/** Header image with the app name and the current access mode. No slogan. */
 @Composable
 fun Banner(level: Level) {
-    Box(Modifier.fillMaxWidth().height(150.dp).padding(bottom = 10.dp).clip(RoundedCornerShape(18.dp))) {
+    Box(Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(20.dp))) {
         Image(painterResource(R.drawable.banner), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC080A0E)))))
-        Row(Modifier.align(Alignment.BottomStart).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(R.drawable.logo), null, Modifier.size(44.dp).clip(CircleShape), contentScale = ContentScale.Crop)
-            Column(Modifier.padding(start = 10.dp).weight(1f)) {
-                Text(stringResource(R.string.app_name), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text(stringResource(R.string.subtitle), color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
-            }
-            Text(
-                stringResource(levelRes(level)), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.background(Color(0xA6101822), RoundedCornerShape(99.dp)).padding(horizontal = 10.dp, vertical = 4.dp)
-            )
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3080A0E)))))
+        Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Image(painterResource(R.drawable.logo), null, Modifier.size(34.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+            Text(stringResource(R.string.app_name), color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 10.dp).weight(1f))
+            Text(stringResource(levelRes(level)), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.background(Color(0x99101822), RoundedCornerShape(99.dp)).padding(horizontal = 10.dp, vertical = 4.dp))
         }
-    }
-}
-
-@Composable
-fun LineChart(values: List<Float>, modifier: Modifier = Modifier) {
-    val line = MaterialTheme.colorScheme.primary
-    val grid = MaterialTheme.colorScheme.surfaceVariant
-    val step = if (values.size > 600) values.size / 600 + 1 else 1
-    val v = values.filterIndexed { i, _ -> i % step == 0 }
-    Canvas(modifier.fillMaxWidth().height(140.dp)) {
-        if (v.size < 2) return@Canvas
-        val mx = (v.max() * 1.1f).coerceAtLeast(1f)
-        val w = size.width; val h = size.height
-        for (i in 0..3) { val y = h * i / 3f; drawLine(grid, Offset(0f, y), Offset(w, y), 1f) }
-        val path = Path()
-        v.forEachIndexed { i, x ->
-            val px = w * i / (v.size - 1); val py = h - (x / mx) * h
-            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-        }
-        drawPath(path, line, style = Stroke(width = 3f))
     }
 }

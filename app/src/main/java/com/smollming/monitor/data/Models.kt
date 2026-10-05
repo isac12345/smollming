@@ -43,4 +43,4 @@ data class RecState(val pkg: String, val label: String, val startMs: Long, val c
 
 enum class Event { STARTED, SAVED, TOO_SHORT, NO_ACCESS, NO_TARGET }
 
-class Needs(val procs: Boolean = false, val fps: Boolean = false, val threads: Boolean = false)
+class Needs(val procs: Boolean = false, val fps: Boolean = false, val threads: Boolean = false, val fg: Boolean = false)

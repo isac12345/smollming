@@ -1,17 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Smollming</string>
-    <string name="subtitle">Phone monitor. Read-only.</string>
     <string name="tab_home">Home</string>
     <string name="tab_floating">Floating</string>
     <string name="tab_fps">FPS</string>
-    <string name="tab_memory">Memory</string>
     <string name="tab_settings">Settings</string>
     <string name="mode_basic">Basic</string>
     <string name="mode_shizuku">Shizuku</string>
     <string name="mode_root">Root</string>
     <string name="home_basic_title">Basic mode</string>
-    <string name="home_basic_body">Some data needs Shizuku or Root: CPU load, busiest apps and FPS.</string>
+    <string name="home_basic_body">Basic mode: some data needs Shizuku or Root.</string>
     <string name="home_setup">Set up access</string>
     <string name="home_memory">Memory</string>
     <string name="home_swap">Swap used</string>
@@ -29,7 +27,6 @@
     <string name="home_level">Level</string>
     <string name="home_top_apps">Busiest apps</string>
     <string name="home_no_apps">No data yet</string>
-    <string name="fl_intro">Show live numbers over other apps. Drag a panel to move it.</string>
     <string name="fl_perm_overlay">Show over other apps</string>
     <string name="fl_perm_notif">Notifications</string>
     <string name="fl_allowed">Allowed</string>
@@ -80,11 +77,7 @@
     <string name="ev_short">Recording too short, not saved</string>
     <string name="ev_noaccess">Recording needs Shizuku or Root</string>
     <string name="ev_notarget">Open the app you want to record first</string>
-    <string name="mem_swap">Swap</string>
-    <string name="mem_zram">Zram</string>
     <string name="mem_vm">Virtual memory settings</string>
-    <string name="mem_swapio">Swap activity</string>
-    <string name="mem_info">Memory info</string>
     <string name="mem_algo">Algorithm</string>
     <string name="mem_size">Size</string>
     <string name="mem_orig">Original data</string>
@@ -122,16 +115,9 @@
     <string name="dev_support">What works on this phone</string>
     <string name="dev_checking">Checking…</string>
     <string name="dev_again">Check again</string>
-    <string name="cap_cpu_load">CPU load</string>
-    <string name="cap_cpu_freq">CPU speed</string>
-    <string name="cap_ram">Memory</string>
-    <string name="cap_gpu_load">GPU load</string>
-    <string name="cap_gpu_freq">GPU speed</string>
     <string name="cap_temp">Chip temperature</string>
-    <string name="cap_power">Battery power</string>
     <string name="cap_apps">Busiest apps</string>
-    <string name="cap_fps">FPS</string>
-    <string name="cap_threads">Thread monitor</string>
+    <string name="cap_fps">FPS and threads</string>
     <string name="cap_ok">Works</string>
     <string name="cap_needs">Needs Shizuku or Root</string>
     <string name="cap_no">Not supported on this phone</string>
@@ -144,7 +130,6 @@
     <string name="th_dark">Dark</string>
     <string name="st_wallpaper">Show wallpaper</string>
     <string name="st_sampling">Update speed</string>
-    <string name="iv_05">0.5 s</string>
     <string name="iv_1">1 s</string>
     <string name="iv_2">2 s</string>
     <string name="st_battery">Battery power</string>
@@ -169,4 +154,20 @@
     <string name="notif_channel">Floating windows</string>
     <string name="notif_text">Floating monitor is running</string>
     <string name="notif_stop">Stop</string>
+    <string name="iv_3">3 s (saver)</string>
+    <string name="cap_mem_batt">Memory and battery</string>
+    <string name="cap_cpu">CPU load and speed</string>
+    <string name="cap_gpu">GPU</string>
+    <string name="cap_freq_only">Speed only</string>
+    <string name="mem_used">In use</string>
+    <string name="mem_avail">Available</string>
+    <string name="mem_cache">Cache</string>
+    <string name="more_show">Show all</string>
+    <string name="more_hide">Show less</string>
+    <string name="home_gpu_load_na">Load not available</string>
+    <string name="perm_all_ok">All allowed</string>
+    <string name="perm_missing">Needs permission</string>
+    <string name="fl_adjust">Adjust look</string>
+    <string name="fl_hide_note">Panels hide while Smollming is open. Drag a panel to move it.</string>
+    <string name="rec_avg_unit">avg fps</string>
 </resources>

@@ -1,17 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Smollming</string>
-    <string name="subtitle">Pemantau HP. Hanya baca.</string>
     <string name="tab_home">Beranda</string>
     <string name="tab_floating">Melayang</string>
     <string name="tab_fps">FPS</string>
-    <string name="tab_memory">Memori</string>
     <string name="tab_settings">Pengaturan</string>
     <string name="mode_basic">Dasar</string>
     <string name="mode_shizuku">Shizuku</string>
     <string name="mode_root">Root</string>
     <string name="home_basic_title">Mode dasar</string>
-    <string name="home_basic_body">Sebagian data butuh Shizuku atau Root: beban CPU, aplikasi tersibuk, dan FPS.</string>
+    <string name="home_basic_body">Mode dasar: sebagian data butuh Shizuku atau Root.</string>
     <string name="home_setup">Atur akses</string>
     <string name="home_memory">Memori</string>
     <string name="home_swap">Swap terpakai</string>
@@ -29,7 +27,6 @@
     <string name="home_level">Level</string>
     <string name="home_top_apps">Aplikasi tersibuk</string>
     <string name="home_no_apps">Belum ada data</string>
-    <string name="fl_intro">Tampilkan angka langsung di atas aplikasi lain. Geser panel untuk memindahkannya.</string>
     <string name="fl_perm_overlay">Tampil di atas aplikasi lain</string>
     <string name="fl_perm_notif">Notifikasi</string>
     <string name="fl_allowed">Diizinkan</string>
@@ -80,11 +77,7 @@
     <string name="ev_short">Rekaman terlalu singkat, tidak disimpan</string>
     <string name="ev_noaccess">Merekam butuh Shizuku atau Root</string>
     <string name="ev_notarget">Buka dulu aplikasi yang mau direkam</string>
-    <string name="mem_swap">Swap</string>
-    <string name="mem_zram">Zram</string>
     <string name="mem_vm">Pengaturan memori virtual</string>
-    <string name="mem_swapio">Aktivitas swap</string>
-    <string name="mem_info">Info memori</string>
     <string name="mem_algo">Algoritma</string>
     <string name="mem_size">Ukuran</string>
     <string name="mem_orig">Data asli</string>
@@ -122,16 +115,9 @@
     <string name="dev_support">Fitur yang bisa dipakai di HP ini</string>
     <string name="dev_checking">Memeriksa…</string>
     <string name="dev_again">Cek lagi</string>
-    <string name="cap_cpu_load">Beban CPU</string>
-    <string name="cap_cpu_freq">Kecepatan CPU</string>
-    <string name="cap_ram">Memori</string>
-    <string name="cap_gpu_load">Beban GPU</string>
-    <string name="cap_gpu_freq">Kecepatan GPU</string>
     <string name="cap_temp">Suhu chip</string>
-    <string name="cap_power">Daya baterai</string>
     <string name="cap_apps">Aplikasi tersibuk</string>
-    <string name="cap_fps">FPS</string>
-    <string name="cap_threads">Pemantau thread</string>
+    <string name="cap_fps">FPS dan thread</string>
     <string name="cap_ok">Bisa dipakai</string>
     <string name="cap_needs">Butuh Shizuku atau Root</string>
     <string name="cap_no">Tidak didukung di HP ini</string>
@@ -144,7 +130,6 @@
     <string name="th_dark">Gelap</string>
     <string name="st_wallpaper">Tampilkan wallpaper</string>
     <string name="st_sampling">Kecepatan pembaruan</string>
-    <string name="iv_05">0,5 dtk</string>
     <string name="iv_1">1 dtk</string>
     <string name="iv_2">2 dtk</string>
     <string name="st_battery">Daya baterai</string>
@@ -169,4 +154,20 @@
     <string name="notif_channel">Jendela melayang</string>
     <string name="notif_text">Pemantau melayang sedang berjalan</string>
     <string name="notif_stop">Hentikan</string>
+    <string name="iv_3">3 dtk (hemat)</string>
+    <string name="cap_mem_batt">Memori dan baterai</string>
+    <string name="cap_cpu">Beban dan kecepatan CPU</string>
+    <string name="cap_gpu">GPU</string>
+    <string name="cap_freq_only">Kecepatan saja</string>
+    <string name="mem_used">Dipakai</string>
+    <string name="mem_avail">Tersedia</string>
+    <string name="mem_cache">Cache</string>
+    <string name="more_show">Lihat semua</string>
+    <string name="more_hide">Sembunyikan</string>
+    <string name="home_gpu_load_na">Beban tidak tersedia</string>
+    <string name="perm_all_ok">Semua aktif</string>
+    <string name="perm_missing">Perlu izin</string>
+    <string name="fl_adjust">Atur tampilan</string>
+    <string name="fl_hide_note">Panel tersembunyi saat Smollming dibuka. Geser panel untuk memindahkannya.</string>
+    <string name="rec_avg_unit">fps rata-rata</string>
 </resources>
