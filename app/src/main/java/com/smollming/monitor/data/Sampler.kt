@@ -49,6 +49,13 @@ class Sampler(private val ctx: Context) {
     private val lastTs = HashMap<String, Long>()
     private var lastSoc: Float? = null
     private var lastPower: Float? = null
+    private var gpuFreqList = ""
+    private var lastEngine: EngineStatus? = null
+    private var fpsPkg: String? = null
+    private var prevCnt = -1L
+    private var prevCntNs = 0L
+    private var counterFail = 0
+    private var zeroRun = 0
 
     fun sample(n: Needs, tick: Int): Snapshot {
         seq++
@@ -60,10 +67,13 @@ class Sampler(private val ctx: Context) {
 
         val script = StringBuilder(baseScript)
         if (tick % 5 == 0) script.append('\n').append(Scripts.therm)
-        val wantProcs = n.procs && tick % 3 == 0
+        val wantProcs = n.procs
         if (wantProcs) script.append('\n').append(Scripts.procs)
         val wantFg = priv && (n.fps || n.threads || n.fg) && (tick % 3 == 0 || fgPkg == null)
         if (wantFg) script.append('\n').append(Scripts.fg)
+        val wantEngine = priv && n.engine && tick % 5 == 0
+        if (wantEngine) script.append('\n').append(Scripts.engine)
+        if (n.caps) script.append('\n').append(Scripts.caps.replace("@GPUFREQ@", gpuFreqList))
         val sec = parseSections(ses.exec(script.toString(), 6000) ?: "")
 
         // ---- CPU load (needs /proc/stat) and speed
@@ -105,6 +115,8 @@ class Sampler(private val ctx: Context) {
             val l = cl.mapNotNull { it.loadPct }
             if (l.isEmpty()) null else l.average().toFloat()
         }
+        val nCores = (clusters.flatMap { it.cores }.maxOrNull() ?: -1) + 1
+        val coreLoads = (0 until nCores).map { load("cpu$it") }
         prevStat = cur
 
         // ---- Memory
@@ -155,8 +167,14 @@ class Sampler(private val ctx: Context) {
         var threads: List<ThreadLoad> = emptyList()
         val pkg = fgPkg
         if (priv && pkg != null && pkg != ctx.packageName) {
-            if (n.fps) sampleFps(ses, pkg)?.let { fps = it.fps; frameMs = it.frameMs; jank = it.jank }
+            if (n.fps) sampleFps(ses, pkg, nowNs)?.let { fps = it.fps; frameMs = it.frameMs; jank = it.jank }
             if (n.threads && fgPid > 0) threads = sampleThreads(ses, fgPid, nowNs)
+        }
+        if (priv && n.threadPid > 0) threads = sampleThreads(ses, n.threadPid, nowNs)
+        if (wantEngine) parseEngine(sec["ENG"].orEmpty())
+        var caps: List<ClusterCap> = emptyList(); var gMin: Int? = null; var gMax: Int? = null
+        if (n.caps) {
+            val r = parseCaps(sec["CAPS"].orEmpty()); caps = r.first; gMin = r.second; gMax = r.third
         }
         if (wantProcs) lastProcs = parseProcs(sec["PROCS"].orEmpty(), nowNs, ses)
 
@@ -167,7 +185,8 @@ class Sampler(private val ctx: Context) {
             powerW = lastPower, charging = charging, battPct = pct, battTempC = battTemp, socTempC = lastSoc,
             fps = fps, frameMs = frameMs, jank = jank,
             fgPackage = if (priv) fgPkg else null, fgLabel = if (priv) fgPkg?.let { labelFor(it) } else null,
-            procs = if (n.procs) lastProcs else emptyList(), threads = threads
+            procs = if (n.procs) lastProcs else emptyList(), threads = threads,
+            coreLoads = coreLoads, caps = caps, gpuMinMhz = gMin, gpuMaxMhz = gMax, engine = lastEngine
         )
     }
 
@@ -212,6 +231,7 @@ class Sampler(private val ctx: Context) {
             else if (t.startsWith("LN ")) loads.add(t.substring(3).trim())
         }
         loads.addAll(DEFAULT_LOAD); freqs.addAll(DEFAULT_FREQ)
+        gpuFreqList = freqs.distinct().take(12).joinToString(" ")
         baseScript = Scripts.base
             .replace("@GPULOAD@", loads.distinct().take(12).joinToString(" "))
             .replace("@GPUFREQ@", freqs.distinct().take(12).joinToString(" "))
@@ -309,10 +329,10 @@ class Sampler(private val ctx: Context) {
             }
         }
         prevProc = cur; prevProcNs = nowNs
-        val top = out.sortedByDescending { it.cpuPct }.take(8)
+        val top = out.sortedByDescending { it.cpuPct }.take(10)
         resolveNames(top.map { it.pid }, ses)
         return top.map { it.copy(name = nameCache[it.pid] ?: it.name) }
-            .filter { it.name !in IGNORE_PROC }.take(5)
+            .filter { it.name !in IGNORE_PROC }.take(8)
     }
 
     private fun resolveNames(pids: List<Int>, ses: ShellSession) {
@@ -328,7 +348,77 @@ class Sampler(private val ctx: Context) {
         if (nameCache.size > 600) nameCache.clear()
     }
 
-    private fun sampleFps(ses: ShellSession, pkg: String): FpsRes? {
+    /**
+     * FPS. "light"/"auto" use the SurfaceFlinger frame counter (one tiny call, no parsing of big dumps).
+     * "detail" (or auto when the counter does not work) reads per-frame times of the app's layer.
+     */
+    private fun sampleFps(ses: ShellSession, pkg: String, nowNs: Long): FpsRes? {
+        if (pkg != fpsPkg) { fpsPkg = pkg; prevCnt = -1L; zeroRun = 0 }
+        val m = Prefs.fpsMethod
+        if (m == "detail" || (m == "auto" && counterFail >= 3)) return sampleLayer(ses, pkg)
+        val r = sampleCounter(ses, nowNs)
+        if (m == "auto" && r != null) {
+            // A counter that never moves may simply be unsupported: check once with the layer method.
+            zeroRun = if (r.fps == 0f) zeroRun + 1 else 0
+            if (zeroRun >= 3) {
+                val l = sampleLayer(ses, pkg)
+                if (l != null && l.fps > 0f) counterFail = 3
+                zeroRun = 0
+                return l ?: r
+            }
+        }
+        return r
+    }
+
+    private fun sampleCounter(ses: ShellSession, nowNs: Long): FpsRes? {
+        val out = ses.exec("service call SurfaceFlinger 1013", 3000)
+        val m = out?.let { CNT_RE.find(it) }
+        if (m == null || m.groupValues[1].toLong(16) != 0L) { counterFail++; return null }
+        counterFail = 0
+        val c = m.groupValues[2].toLong(16)
+        val p = prevCnt; val pn = prevCntNs
+        prevCnt = c; prevCntNs = nowNs
+        if (p < 0 || nowNs - pn < 200_000_000L || c < p) return null
+        val fps = ((c - p) * 1e9 / (nowNs - pn)).toFloat()
+        return FpsRes(fps, if (fps > 0f) 1000f / fps else null, 0)
+    }
+
+    private fun parseEngine(lines: List<String>) {
+        var fas = false; var mode: String? = null; var uperf = false
+        for (l in lines) {
+            val t = l.trim()
+            if (t.startsWith("FAS")) { fas = true; mode = t.removePrefix("FAS").trim().ifEmpty { null } }
+            else if (t.startsWith("UPERF")) uperf = true
+        }
+        lastEngine = EngineStatus(fas, mode, uperf)
+    }
+
+    /** CPU governor and speed limit per cluster, plus GPU lowest/highest allowed speed. */
+    private fun parseCaps(lines: List<String>): Triple<List<ClusterCap>, Int?, Int?> {
+        val gov = HashMap<Int, String>(); val cap = HashMap<Int, Int>()
+        var gMin: Int? = null; var gMax: Int? = null
+        for (l in lines) {
+            val p = l.trim().split(WS)
+            if (p.isEmpty()) continue
+            if (p[0] == "GCAP") {
+                gMin = p.getOrNull(1)?.toLongOrNull()?.let { hzToMhz(it) }
+                gMax = p.getOrNull(2)?.toLongOrNull()?.let { hzToMhz(it) }
+                continue
+            }
+            val id = p[0].removePrefix("cpu").toIntOrNull() ?: continue
+            if (p.size >= 3) { gov[id] = p[1]; p[2].toIntOrNull()?.let { cap[id] = it } }
+            else if (p.size == 2) p[1].toIntOrNull()?.let { cap[id] = it }
+        }
+        val out = clusters.mapIndexed { i, c ->
+            ClusterCap(
+                i, c.cores.firstNotNullOfOrNull { gov[it] },
+                c.cores.mapNotNull { cap[it] }.maxOrNull()?.div(1000), if (c.maxKhz > 0) c.maxKhz / 1000 else null
+            )
+        }
+        return Triple(out, gMin, gMax)
+    }
+
+    private fun sampleLayer(ses: ShellSession, pkg: String): FpsRes? {
         var layer = layerCache[pkg]
         if (layer == null) {
             val at = layerTry[pkg] ?: -100
@@ -391,6 +481,7 @@ class Sampler(private val ctx: Context) {
 
     companion object {
         private val WS = Regex("\\s+")
+        private val CNT_RE = Regex("Parcel\\(\\s*([0-9a-fA-F]{8})\\s+([0-9a-fA-F]{8})")
         private val FREQ_RE = Regex("cpu(\\d+)/")
         private val PKG_RE = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+(:[A-Za-z0-9_.]+)?")
         private val HOT = listOf("cpu", "soc", "tsens", "cluster", "big", "little", "gold", "silver", "prime")

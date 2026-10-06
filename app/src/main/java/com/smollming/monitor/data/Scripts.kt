@@ -11,11 +11,13 @@ object Scripts {
     lateinit var topo: String
     lateinit var cmdline: String
     lateinit var gpu: String
+    lateinit var engine: String
+    lateinit var caps: String
     lateinit var mem: String
 
     fun load(ctx: Context) {
         base = read(ctx, "base"); therm = read(ctx, "therm"); procs = read(ctx, "procs"); fg = read(ctx, "fg")
-        topo = read(ctx, "topo"); cmdline = read(ctx, "cmdline"); gpu = read(ctx, "gpu"); mem = read(ctx, "mem")
+        topo = read(ctx, "topo"); cmdline = read(ctx, "cmdline"); gpu = read(ctx, "gpu"); engine = read(ctx, "engine"); caps = read(ctx, "caps"); mem = read(ctx, "mem")
     }
 
     private fun read(ctx: Context, n: String): String =

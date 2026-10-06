@@ -15,7 +15,10 @@ fun Record.stats(): Stats {
         val k = maxOf(1, ceil(f.size * p).toInt())
         return f.take(k).average().toFloat()
     }
-    return Stats(f.average().toFloat(), f.last(), f.first(), low(0.01), low(0.05), samples.sumOf { it.jank }, samples.last().t)
+    val avg = f.average().toFloat()
+    // The light FPS method has no per-frame data, so count seconds that dipped well below the average.
+    val jank = if (samples.any { it.jank > 0 }) samples.sumOf { it.jank } else f.count { it < avg * 0.8f }
+    return Stats(avg, f.last(), f.first(), low(0.01), low(0.05), jank, samples.last().t)
 }
 
 /** FPS recordings are saved as small JSON files in the app's private folder. */

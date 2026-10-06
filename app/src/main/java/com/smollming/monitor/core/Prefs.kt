@@ -35,7 +35,7 @@ object Prefs {
     var wallpaper by Pref("wallpaper", true)
     var accessMode by Pref("access", "basic")       // basic | shizuku | root
     var onboarded by Pref("onboarded", false)
-    var intervalMs by Pref("interval", 1000)
+    var intervalMs by Pref("interval", 2000)
     var ovLoad by Pref("ov_load", false)
     var ovThread by Pref("ov_thread", false)
     var ovFps by Pref("ov_fps", false)
@@ -52,6 +52,7 @@ object Prefs {
     var calDual by Pref("cal_dual", false)
     var calUnit by Pref("cal_unit", "auto")         // auto | ua | ma
     var bootStart by Pref("boot", false)
+    var fpsMethod by Pref("fps_method", "auto")     // auto | light | detail
 
     fun posX(k: String, d: Int) = sp.getInt("x_$k", d)
     fun posY(k: String, d: Int) = sp.getInt("y_$k", d)

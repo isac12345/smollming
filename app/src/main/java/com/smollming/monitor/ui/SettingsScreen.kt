@@ -114,6 +114,7 @@ private fun SettingsMain(onDevice: () -> Unit) {
     var dual by remember { mutableStateOf(Prefs.calDual) }
     var unit by remember { mutableStateOf(Prefs.calUnit) }
     var boot by remember { mutableStateOf(Prefs.bootStart) }
+    var fm by remember { mutableStateOf(Prefs.fpsMethod) }
     val permOk = Settings.canDrawOverlays(ctx)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val langName = when (lang) { "en" -> "English"; "in" -> "Bahasa Indonesia"; else -> stringResource(R.string.lang_system) }
@@ -150,6 +151,15 @@ private fun SettingsMain(onDevice: () -> Unit) {
             Chips(
                 listOf("1000" to stringResource(R.string.iv_1), "2000" to stringResource(R.string.iv_2), "3000" to stringResource(R.string.iv_3)), iv
             ) { iv = it; Prefs.intervalMs = it.toInt() }
+        }
+        SettingRow(
+            stringResource(R.string.st_fpsm),
+            stringResource(when (fm) { "light" -> R.string.fm_light; "detail" -> R.string.fm_detail; else -> R.string.fm_auto }),
+            stringResource(R.string.st_fpsm_desc)
+        ) {
+            Chips(
+                listOf("auto" to stringResource(R.string.fm_auto), "light" to stringResource(R.string.fm_light), "detail" to stringResource(R.string.fm_detail)), fm
+            ) { fm = it; Prefs.fpsMethod = it }
         }
         SettingRow(stringResource(R.string.st_battery), "%.1fx".format(mult / 100f), stringResource(R.string.st_battery_desc)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

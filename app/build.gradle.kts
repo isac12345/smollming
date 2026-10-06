@@ -17,7 +17,10 @@ android {
     }
 
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")   // installable without a private key
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

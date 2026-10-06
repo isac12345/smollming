@@ -86,15 +86,17 @@ fun RecordsScreen() {
             }
             Gap(6)
             TextTabs(
-                listOf(
-                    "fps" to stringResource(R.string.m_fps), "cpu" to stringResource(R.string.m_cpu),
-                    "gpu" to stringResource(R.string.m_gpu), "power" to stringResource(R.string.m_power),
-                    "temp" to stringResource(R.string.m_temp)
+                listOfNotNull(
+                    "fps" to stringResource(R.string.m_fps), "ft" to stringResource(R.string.m_ft),
+                    "cpu" to stringResource(R.string.m_cpu),
+                    if (rec.samples.any { it.gpu > 0f }) "gpu" to stringResource(R.string.m_gpu) else null,
+                    "power" to stringResource(R.string.m_power), "temp" to stringResource(R.string.m_temp)
                 ), metric
             ) { metric = it }
             Gap(8)
             LineChart(
                 when (metric) {
+                    "ft" -> rec.samples.map { if (it.fps > 0f) 1000f / it.fps else 0f }
                     "cpu" -> rec.samples.map { it.cpu }
                     "gpu" -> rec.samples.map { it.gpu }
                     "power" -> rec.samples.map { it.power }
@@ -102,9 +104,12 @@ fun RecordsScreen() {
                     else -> rec.samples.map { it.fps }
                 }
             )
+            Gap(6)
+            JankStrip(rec.samples.map { it.fps })
+            Text(stringResource(R.string.rec_jank_hint), fontSize = 12.sp, color = muted)
             Gap(8)
             ListRow(stringResource(R.string.rec_low1), value = "%.1f".format(st.low1), divider = false)
-            ListRow(stringResource(R.string.rec_jank), value = st.jank.toString())
+            ListRow(stringResource(R.string.rec_jank), value = stringResource(R.string.rec_times, st.jank))
             ListRow(stringResource(R.string.rec_duration), value = clock(st.seconds))
             AnimatedVisibility(more) {
                 Column {

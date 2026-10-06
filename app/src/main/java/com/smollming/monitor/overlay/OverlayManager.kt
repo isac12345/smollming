@@ -103,8 +103,8 @@ class OverlayManager(private val ctx: Context) {
     fun removeAll() { loadP.hide(); thrP.hide(); capP.hide() }
 
     fun update(s: Snapshot, rec: RecState?) {
-        if (Prefs.ovLoad) loadP.setText(loadPanelText(s))
-        if (Prefs.ovThread) thrP.setText(threadText(s))
+        if (Prefs.ovLoad) loadP.setText(loadPanelText(ctx, s))
+        if (Prefs.ovThread) thrP.setText(threadPanelText(ctx, s))
         if (Prefs.ovFps) {
             capP.setText(capText(s, rec))
             val red = rec != null

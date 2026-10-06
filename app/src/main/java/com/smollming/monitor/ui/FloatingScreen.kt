@@ -123,7 +123,7 @@ fun FloatingScreen() {
         Text(stringResource(R.string.tab_floating), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
         Gap(10)
         Text(
-            loadPanelText(snap),
+            loadPanelText(ctx, snap),
             color = Color.White, fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 17.sp,
             modifier = Modifier.background(Color(0xCC0A0E14), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp)
         )

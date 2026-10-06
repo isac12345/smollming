@@ -4,7 +4,7 @@ for d in /sys/class/devfreq/*; do
   case "$d $n" in
     *[Gg][Pp][Uu]*|*[Mm][Aa][Ll][Ii]*|*[Kk][Gg][Ss][Ll]*|*[Gg]3[Dd]*|*[Bb]ifrost*|*[Vv]alhall*|*[Ss][Gg][Pp][Uu]*|*[Pp]ower[Vv][Rr]*)
       echo "DF $d/cur_freq"
-      for f in "$d"/*; do
+      for f in "$d"/* "$d"/device/*; do
         case "${f##*/}" in
           *thresh*|*target*|*max*|*min*|*limit*|*policy*|*boost*) ;;
           *util*|*busy*|load|loading|*gpuload*|*gpu_load*) [ -f "$f" ] && echo "LN $f";;

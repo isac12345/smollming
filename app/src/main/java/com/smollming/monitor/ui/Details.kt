@@ -2,8 +2,13 @@ package com.smollming.monitor.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -17,11 +22,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smollming.monitor.R
+import com.smollming.monitor.data.EngineStatus
+import com.smollming.monitor.data.LastApp
 import com.smollming.monitor.data.MemData
 import com.smollming.monitor.data.MemReader
 import com.smollming.monitor.data.Snapshot
@@ -42,6 +53,14 @@ fun DetailPage(title: String, onBack: () -> Unit, content: @Composable ColumnSco
 
 private fun mb(b: Long?): String = if (b == null) "--" else "%.0f MB".format(b / 1048576.0)
 
+@Composable
+private fun Note(t: String) { Text(t, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp)) }
+
+@Composable
+private fun TechToggle(open: Boolean, onToggle: () -> Unit) {
+    TextButton(onClick = onToggle) { Text(stringResource(R.string.det_tech), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+}
+
 /** Key memory numbers first. The long kernel list is hidden behind "Show all". */
 @Composable
 fun MemoryDetail(s: Snapshot, onBack: () -> Unit) {
@@ -50,7 +69,7 @@ fun MemoryDetail(s: Snapshot, onBack: () -> Unit) {
     LaunchedEffect(Unit) {
         while (true) {
             d = withContext(Dispatchers.IO) { MemReader.read() }
-            delay(2500)
+            delay(3000)
         }
     }
     val m = d
@@ -66,9 +85,7 @@ fun MemoryDetail(s: Snapshot, onBack: () -> Unit) {
             val ratio = if (m.orig != null && m.compr != null && m.compr > 0) "%.1fx".format(m.orig.toDouble() / m.compr) else "--"
             KV(stringResource(R.string.mem_ratio), ratio)
         }
-        TextButton(onClick = { more = !more }) {
-            Text(stringResource(if (more) R.string.more_hide else R.string.more_show))
-        }
+        TextButton(onClick = { more = !more }) { Text(stringResource(if (more) R.string.more_hide else R.string.more_show)) }
         AnimatedVisibility(more) {
             Column {
                 if (m == null || (m.swaps.isEmpty() && m.vm.isEmpty() && m.info.isEmpty())) Text(none, color = muted)
@@ -84,21 +101,118 @@ fun MemoryDetail(s: Snapshot, onBack: () -> Unit) {
                 m?.info?.forEach { KV(it.first, it.second) }
             }
         }
-        Gap(6)
-        Text(stringResource(R.string.mem_readonly), fontSize = 12.sp, color = muted)
+        Note(stringResource(R.string.mem_readonly))
+    }
+}
+
+/** One bar per CPU core, drawn in a single Canvas. */
+@Composable
+private fun CoreBars(loads: List<Float?>) {
+    val fill = MaterialTheme.colorScheme.primary
+    val track = MaterialTheme.colorScheme.outlineVariant
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    if (loads.isEmpty()) return
+    Canvas(Modifier.fillMaxWidth().height(56.dp).padding(top = 4.dp)) {
+        val gap = 6.dp.toPx()
+        val w = (size.width - gap * (loads.size - 1)) / loads.size
+        loads.forEachIndexed { i, v ->
+            val x = i * (w + gap)
+            drawRoundRect(track, Offset(x, 0f), Size(w, size.height), CornerRadius(3.dp.toPx()))
+            val h = size.height * ((v ?: 0f) / 100f).coerceIn(0.04f, 1f)
+            drawRoundRect(fill, Offset(x, size.height - h), Size(w, h), CornerRadius(3.dp.toPx()))
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp)) {
+        loads.indices.forEach { Text("$it", Modifier.weight(1f), fontSize = 11.sp, color = muted, textAlign = TextAlign.Center) }
     }
 }
 
 @Composable
 fun CpuDetail(s: Snapshot, onBack: () -> Unit) {
+    var tech by remember { mutableStateOf(false) }
+    val warn = MaterialTheme.colorScheme.primary
     DetailPage(stringResource(R.string.home_cpu), onBack) {
-        KV(stringResource(R.string.home_cpu), s.cpuPct?.let { "%.0f%%".format(it) } ?: "--")
+        CoreBars(s.coreLoads)
         s.clusters.forEach { c ->
             KV(
-                stringResource(R.string.home_cluster, c.index + 1, c.cores),
+                stringResource(R.string.det_cores, c.cores),
                 (c.loadPct?.let { "%.0f%%".format(it) } ?: "--") + (c.freqMhz?.let { " \u00B7 $it MHz" } ?: "")
             )
         }
-        if (s.cpuEstimated) Text(stringResource(R.string.home_cpu_est), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (s.cpuEstimated) Note(stringResource(R.string.home_cpu_est))
+        TechToggle(tech) { tech = !tech }
+        AnimatedVisibility(tech) {
+            Column {
+                s.caps.firstOrNull()?.governor?.let { KV(stringResource(R.string.det_gov), it) }
+                s.caps.forEach { c ->
+                    if (c.capMhz != null) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(stringResource(R.string.det_cap) + " \u00B7 " + stringResource(R.string.det_cores, s.clusters.getOrNull(c.index)?.cores ?: ""),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                            val limited = c.hwMaxMhz != null && c.capMhz < c.hwMaxMhz
+                            Text(c.capMhz.toString() + (c.hwMaxMhz?.let { " / $it MHz" } ?: " MHz"),
+                                fontWeight = FontWeight.Medium, color = if (limited) warn else MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun GpuDetail(s: Snapshot, onBack: () -> Unit) {
+    var tech by remember { mutableStateOf(false) }
+    DetailPage(stringResource(R.string.home_gpu), onBack) {
+        KV(stringResource(R.string.gpu_speed), s.gpuMhz?.let { "$it MHz" } ?: "--")
+        KV(stringResource(R.string.gpu_load), s.gpuPct?.let { "%.0f%%".format(it) } ?: stringResource(R.string.home_gpu_na))
+        TechToggle(tech) { tech = !tech }
+        AnimatedVisibility(tech) {
+            Column {
+                val mn = s.gpuMinMhz; val mx = s.gpuMaxMhz
+                KV(stringResource(R.string.det_min_max), if (mn != null && mx != null) "$mn / $mx MHz" else "--")
+            }
+        }
+    }
+}
+
+@Composable
+fun BatteryDetail(s: Snapshot, onBack: () -> Unit) {
+    DetailPage(stringResource(R.string.home_battery), onBack) {
+        KV(stringResource(R.string.home_power), s.powerW?.let { "%.1f W".format(it) } ?: "--")
+        KV(stringResource(R.string.bat_status), stringResource(if (s.charging) R.string.home_charging else R.string.home_discharging))
+        KV(stringResource(R.string.home_level), "${s.battPct}%")
+        KV(stringResource(R.string.home_batt_temp), s.battTempC?.let { "%.1f \u00B0C".format(it) } ?: "--")
+        s.socTempC?.let { KV(stringResource(R.string.home_soc_temp), "%.0f \u00B0C".format(it)) }
+    }
+}
+
+/** Last app in front plus the state of game boosters. Everything here is read-only. */
+@Composable
+fun GameDetail(last: LastApp?, engine: EngineStatus?, onBack: () -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    DetailPage(last?.label ?: stringResource(R.string.home_last_none), onBack) {
+        if (last == null) {
+            Text(stringResource(R.string.home_last_hint), color = muted)
+        } else {
+            KV(stringResource(R.string.game_fps), last.fps?.let { "%.0f".format(it) } ?: "--")
+        }
+        SectionLabel(stringResource(R.string.game_booster))
+        if (engine == null) {
+            Text(stringResource(R.string.mem_none), color = muted)
+        } else {
+            ListRow(
+                "FAS-RS", stringResource(R.string.fas_desc), divider = false,
+                value = stringResource(if (engine.fasActive) R.string.state_active else R.string.state_none),
+                valueColor = if (engine.fasActive) MaterialTheme.colorScheme.secondary else androidx.compose.ui.graphics.Color.Unspecified
+            )
+            if (engine.fasActive && engine.fasMode != null) ListRow(stringResource(R.string.fas_mode), value = engine.fasMode)
+            ListRow(
+                "Uperf", stringResource(R.string.uperf_desc),
+                value = stringResource(if (engine.uperf) R.string.state_installed else R.string.state_none),
+                valueColor = if (engine.uperf) MaterialTheme.colorScheme.secondary else androidx.compose.ui.graphics.Color.Unspecified
+            )
+        }
+        Note(stringResource(R.string.game_note))
     }
 }

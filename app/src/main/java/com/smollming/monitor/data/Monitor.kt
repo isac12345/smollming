@@ -20,6 +20,8 @@ import java.util.concurrent.Executors
 object Monitor {
     val snapshot = MutableStateFlow(Snapshot())
     val recording = MutableStateFlow<RecState?>(null)
+    /** Last app seen in front that is not Smollming itself, with its latest FPS. */
+    val lastApp = MutableStateFlow<LastApp?>(null)
     val events = MutableSharedFlow<Event>(extraBufferCapacity = 8)
 
     private lateinit var app: Context
@@ -71,19 +73,30 @@ object Monitor {
                 procs = vals.any { it.procs },
                 fps = vals.any { it.fps } || rec,
                 threads = vals.any { it.threads },
-                fg = vals.any { it.fg } || rec
+                fg = vals.any { it.fg } || rec,
+                engine = vals.any { it.engine },
+                caps = vals.any { it.caps },
+                threadPid = vals.maxOfOrNull { it.threadPid } ?: 0
             )
             try {
                 val s = sampler.sample(n, tick)
                 snapshot.value = s
+                trackApp(s)
                 onSample(s)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
             }
             tick++
-            delay(maxOf(200L, Prefs.intervalMs.coerceIn(1000, 3000) - (SystemClock.elapsedRealtime() - t0)))
+            delay(maxOf(200L, (if (rec) 1000 else Prefs.intervalMs.coerceIn(1000, 3000)) - (SystemClock.elapsedRealtime() - t0)))
         }
+    }
+
+    private fun trackApp(s: Snapshot) {
+        val fg = s.fgPackage ?: return
+        if (fg == app.packageName) return
+        val prev = lastApp.value
+        lastApp.value = LastApp(fg, s.fgLabel ?: fg, s.fps ?: (if (prev?.pkg == fg) prev.fps else null))
     }
 
     @Synchronized

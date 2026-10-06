@@ -46,8 +46,8 @@ fun MainScaffold() {
         bottomBar = { BottomTabs(tab, labels) { tab = it } }
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
-            Crossfade(targetState = tab, animationSpec = tween(160), label = "tab") { t ->
-                when (t) {
+            run {
+                when (tab) {
                     0 -> HomeScreen { tab = 3 }
                     1 -> FloatingScreen()
                     2 -> RecordsScreen()

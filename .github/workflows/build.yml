@@ -29,16 +29,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - name: Build debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Build release APK (not debuggable, fast UI)
+        run: gradle assembleRelease --stacktrace
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk Smollming-debug.apk
+        run: cp app/build/outputs/apk/release/app-release.apk Smollming.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Smollming-debug-apk
-          path: Smollming-debug.apk
+          name: Smollming-apk
+          path: Smollming.apk
       - name: Attach to release (tags only)
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: Smollming-debug.apk
+          files: Smollming.apk

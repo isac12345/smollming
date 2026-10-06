@@ -43,7 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -72,8 +72,7 @@ fun AppBackground(content: @Composable BoxScope.() -> Unit) {
     val bg = MaterialTheme.colorScheme.background
     Box(Modifier.fillMaxSize().background(bg)) {
         if (UiState.wallpaper) {
-            Image(painterResource(R.drawable.wallpaper), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.fillMaxSize().background(bg.copy(alpha = 0.9f)))
+            Image(painterResource(R.drawable.wallpaper), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.11f)
         }
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) { content() }
     }
@@ -118,13 +117,16 @@ fun TValue(v: String, unit: String = "") {
 @Composable
 fun TSub(t: String) { Text(t, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
-/** Thin bar. The only animation here is a short ease when the value changes. */
+/** Thin bar. The ease animation is read in the draw phase, so it never recomposes. */
 @Composable
 fun Meter(progress: Float) {
-    val p by animateFloatAsState(progress.coerceIn(0f, 1f), tween(500), label = "meter")
-    Box(Modifier.fillMaxWidth().padding(vertical = 10.dp).height(4.dp).clip(RoundedCornerShape(4.dp))
-        .background(MaterialTheme.colorScheme.outlineVariant)) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(p).background(MaterialTheme.colorScheme.primary))
+    val p = animateFloatAsState(progress.coerceIn(0f, 1f), tween(450), label = "meter")
+    val track = MaterialTheme.colorScheme.outlineVariant
+    val fill = MaterialTheme.colorScheme.primary
+    Canvas(Modifier.fillMaxWidth().padding(vertical = 10.dp).height(4.dp)) {
+        val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+        drawRoundRect(track, cornerRadius = r)
+        drawRoundRect(fill, size = androidx.compose.ui.geometry.Size(size.width * p.value, size.height), cornerRadius = r)
     }
 }
 
@@ -201,10 +203,10 @@ fun SwitchRow(title: String, sub: String? = null, checked: Boolean, divider: Boo
 @Composable
 fun SettingRow(title: String, value: String, sub: String? = null, content: @Composable ColumnScope.() -> Unit) {
     var open by remember { mutableStateOf(false) }
-    val rot by animateFloatAsState(if (open) 90f else 0f, tween(180), label = "chev")
+    val rot = animateFloatAsState(if (open) 90f else 0f, tween(180), label = "chev")
     ListRow(title, sub, onClick = { open = !open }, trailing = {
         Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("  \u203A", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.rotate(rot))
+        Text("  \u203A", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.graphicsLayer { rotationZ = rot.value })
     })
     AnimatedVisibility(open) { Column(Modifier.padding(bottom = 10.dp), content = content) }
 }
@@ -258,6 +260,24 @@ fun Banner(level: Level) {
                 modifier = Modifier.padding(start = 10.dp).weight(1f))
             Text(stringResource(levelRes(level)), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier.background(Color(0x99101822), RoundedCornerShape(99.dp)).padding(horizontal = 10.dp, vertical = 4.dp))
+        }
+    }
+}
+
+/** Thin strip: one tick per sample, accent colour where FPS dropped. */
+@Composable
+fun JankStrip(values: List<Float>, modifier: Modifier = Modifier) {
+    val off = MaterialTheme.colorScheme.outlineVariant
+    val on = MaterialTheme.colorScheme.primary
+    Canvas(modifier.fillMaxWidth().height(6.dp)) {
+        if (values.isEmpty()) return@Canvas
+        val avg = values.average().toFloat()
+        val step = if (values.size > 200) values.size / 200 + 1 else 1
+        val v = values.filterIndexed { i, _ -> i % step == 0 }
+        val w = size.width / v.size
+        v.forEachIndexed { i, x ->
+            drawRect(if (x < avg * 0.9f) on else off, Offset(i * w, 0f),
+                androidx.compose.ui.geometry.Size((w - 1f).coerceAtLeast(1f), size.height))
         }
     }
 }

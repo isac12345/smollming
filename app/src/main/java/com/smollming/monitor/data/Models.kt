@@ -1,6 +1,9 @@
 package com.smollming.monitor.data
 
 data class ClusterLoad(val index: Int, val cores: String, val loadPct: Float?, val freqMhz: Int?)
+data class ClusterCap(val index: Int, val governor: String?, val capMhz: Int?, val hwMaxMhz: Int?)
+data class EngineStatus(val fasActive: Boolean = false, val fasMode: String? = null, val uperf: Boolean = false)
+data class LastApp(val pkg: String, val label: String, val fps: Float?)
 data class ProcLoad(val pid: Int, val name: String, val cpuPct: Float)
 data class ThreadLoad(val tid: Int, val name: String, val cpuPct: Float, val core: Int)
 
@@ -25,7 +28,12 @@ data class Snapshot(
     val fgPackage: String? = null,
     val fgLabel: String? = null,
     val procs: List<ProcLoad> = emptyList(),
-    val threads: List<ThreadLoad> = emptyList()
+    val threads: List<ThreadLoad> = emptyList(),
+    val coreLoads: List<Float?> = emptyList(),
+    val caps: List<ClusterCap> = emptyList(),
+    val gpuMinMhz: Int? = null,
+    val gpuMaxMhz: Int? = null,
+    val engine: EngineStatus? = null
 )
 
 data class Sample(
@@ -43,4 +51,7 @@ data class RecState(val pkg: String, val label: String, val startMs: Long, val c
 
 enum class Event { STARTED, SAVED, TOO_SHORT, NO_ACCESS, NO_TARGET }
 
-class Needs(val procs: Boolean = false, val fps: Boolean = false, val threads: Boolean = false, val fg: Boolean = false)
+class Needs(
+    val procs: Boolean = false, val fps: Boolean = false, val threads: Boolean = false, val fg: Boolean = false,
+    val engine: Boolean = false, val caps: Boolean = false, val threadPid: Int = 0
+)
