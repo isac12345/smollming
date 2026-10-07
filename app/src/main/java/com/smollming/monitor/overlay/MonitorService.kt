@@ -7,8 +7,8 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.IntentFilter
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
 import android.os.Build
@@ -31,10 +31,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-/** Foreground service that owns the floating panels. */
+/** Foreground service that owns the floating panels. While the user has hidden them, nothing is read. */
 class MonitorService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var om: OverlayManager
+    private var userHidden = false
     private val screenRx = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) { Monitor.setScreen(i.action == Intent.ACTION_SCREEN_ON) }
     }
@@ -45,7 +46,7 @@ class MonitorService : Service() {
     override fun onCreate() {
         super.onCreate()
         goForeground()
-        om = OverlayManager(this)
+        om = OverlayManager(this) { hideByUser() }
         ContextCompat.registerReceiver(
             this, screenRx,
             IntentFilter().apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF) },
@@ -55,7 +56,9 @@ class MonitorService : Service() {
             combine(AppState.uiVisible, AppState.floatingTab) { v, f -> v && !f }.collect { om.setHidden(it) }
         }
         scope.launch {
-            combine(Monitor.snapshot, Monitor.recording) { s, r -> s to r }.collect { (s, r) -> om.update(s, r) }
+            combine(Monitor.snapshot, Monitor.recording) { s, r -> s to r }.collect { (s, r) ->
+                if (!userHidden) om.update(s, r)
+            }
         }
         scope.launch {
             Monitor.events.collect { e ->
@@ -74,13 +77,30 @@ class MonitorService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         goForeground()
         if (intent?.action == ACTION_STOP) {
-            Prefs.ovLoad = false; Prefs.ovThread = false; Prefs.ovFps = false
+            Prefs.ovPanel = false; Prefs.ovThread = false
             stopSelf()
             return START_NOT_STICKY
         }
+        userHidden = false          // start, settings change, or the "Show" button
         om.sync()
-        Monitor.need("service", Needs(fps = Prefs.ovLoad && Prefs.showFps, threads = Prefs.ovThread, fg = Prefs.ovFps || Prefs.ovThread))
+        applyNeeds()
         return START_STICKY
+    }
+
+    /** What the sampler has to read right now. Nothing at all while hidden. */
+    private fun applyNeeds() {
+        if (userHidden) { Monitor.need("service", null); return }
+        Monitor.need(
+            "service",
+            Needs(fps = Prefs.ovPanel, threads = Prefs.ovThread, fg = Prefs.ovPanel || Prefs.ovThread)
+        )
+    }
+
+    private fun hideByUser() {
+        userHidden = true
+        applyNeeds()
+        om.removeAll()
+        Toast.makeText(this, R.string.ov_hidden, Toast.LENGTH_SHORT).show()
     }
 
     override fun onDestroy() {
@@ -95,6 +115,9 @@ class MonitorService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.notif_channel), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val show = PendingIntent.getService(
+            this, 2, Intent(this, MonitorService::class.java).setAction(ACTION_SHOW), PendingIntent.FLAG_IMMUTABLE
+        )
         val stop = PendingIntent.getService(
             this, 1, Intent(this, MonitorService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
         )
@@ -103,6 +126,7 @@ class MonitorService : Service() {
             .setContentTitle(getString(R.string.app_name))
             .setContentText(getString(R.string.notif_text))
             .setContentIntent(open)
+            .addAction(Notification.Action.Builder(null as Icon?, getString(R.string.notif_show), show).build())
             .addAction(Notification.Action.Builder(null as Icon?, getString(R.string.notif_stop), stop).build())
             .setOngoing(true)
             .build()
@@ -113,10 +137,11 @@ class MonitorService : Service() {
     companion object {
         private const val CHANNEL = "monitor"
         private const val ACTION_STOP = "com.smollming.monitor.STOP"
+        private const val ACTION_SHOW = "com.smollming.monitor.SHOW"
 
         /** Start, refresh or stop the service so it matches the settings. */
         fun sync(ctx: Context) {
-            val want = Prefs.ovLoad || Prefs.ovThread || Prefs.ovFps
+            val want = Prefs.ovPanel || Prefs.ovThread
             val i = Intent(ctx, MonitorService::class.java)
             if (want && Settings.canDrawOverlays(ctx)) ContextCompat.startForegroundService(ctx, i) else ctx.stopService(i)
         }

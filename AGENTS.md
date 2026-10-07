@@ -33,5 +33,5 @@ before overwriting a file).
   Engine status (FAS-RS mode file, Uperf module) from `assets/sh/engine.sh`, read-only.
   GPU nodes are discovered once (`assets/sh/gpu.sh`); load is optional, speed is shown alone when missing.
 - `data/Monitor.kt`: shared loop. Owners call `Monitor.need(owner, Needs(...))`. Pauses when screen is off.
-- `overlay/`: foreground service + plain views. Panels hide while the app window is open (`core/AppState.kt`).
+- `overlay/`: foreground service + plain views. `OverlayManager` = main panel (FPS pill / info + Record button / recording pill; tap switches, hold hides) and a separate thread panel. Hidden by the user => `MonitorService.applyNeeds()` stops all reading. Panels also hide while the app window is open (`core/AppState.kt`).
 - `ui/`: tiles (`Components.kt`), Home + detail pages, Floating, FPS, Settings, onboarding.

@@ -36,9 +36,8 @@ object Prefs {
     var accessMode by Pref("access", "basic")       // basic | shizuku | root
     var onboarded by Pref("onboarded", false)
     var intervalMs by Pref("interval", 2000)
-    var ovLoad by Pref("ov_load", false)
+    var ovPanel by Pref("ov_panel", false)          // the single floating panel (FPS / info / record)
     var ovThread by Pref("ov_thread", false)
-    var ovFps by Pref("ov_fps", false)
     var showFps by Pref("sh_fps", true)
     var showCpu by Pref("sh_cpu", true)
     var showGpu by Pref("sh_gpu", true)

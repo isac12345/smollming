@@ -9,9 +9,9 @@ private fun f0(v: Float?) = v?.let { "%.0f".format(it) } ?: "--"
 private const val DOT = " \u00B7 "
 
 /** Text of the load panel. Plain words, no abbreviations. Also used by the preview card in the Floating tab. */
-fun loadPanelText(ctx: Context, s: Snapshot): String {
+fun loadPanelText(ctx: Context, s: Snapshot, withFps: Boolean = true): String {
     val l = ArrayList<String>()
-    if (Prefs.showFps) l.add(ctx.getString(R.string.ov_fps) + " " + f0(s.fps))
+    if (withFps) l.add(ctx.getString(R.string.ov_fps) + " " + f0(s.fps))
     if (Prefs.showCpu) {
         val mhz = s.clusters.maxOfOrNull { it.freqMhz ?: 0 }?.takeIf { it > 0 }
         l.add(ctx.getString(R.string.ov_cpu) + " " + f0(s.cpuPct) + "%" + (mhz?.let { DOT + it + " MHz" } ?: ""))

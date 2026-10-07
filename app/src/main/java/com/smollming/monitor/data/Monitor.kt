@@ -88,7 +88,7 @@ object Monitor {
             } catch (e: Exception) {
             }
             tick++
-            delay(maxOf(200L, (if (rec) 1000 else Prefs.intervalMs.coerceIn(1000, 3000)) - (SystemClock.elapsedRealtime() - t0)))
+            delay(maxOf(200L, (if (rec || n.fps) 1000 else Prefs.intervalMs.coerceIn(1000, 3000)) - (SystemClock.elapsedRealtime() - t0)))
         }
     }
 

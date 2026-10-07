@@ -93,21 +93,18 @@ fun FloatingScreen() {
     val ctx = LocalContext.current
     val acc by Access.state.collectAsStateWithLifecycle()
     val snap by Monitor.snapshot.collectAsStateWithLifecycle()
-    var load by remember { mutableStateOf(Prefs.ovLoad) }
+    var panel by remember { mutableStateOf(Prefs.ovPanel) }
     var thr by remember { mutableStateOf(Prefs.ovThread) }
-    var rec by remember { mutableStateOf(Prefs.ovFps) }
-    var adjust by remember { mutableStateOf(false) }
     var opacity by remember { mutableFloatStateOf(Prefs.ovOpacity.toFloat()) }
     var size by remember { mutableFloatStateOf(Prefs.ovTextSize.toFloat()) }
     var len by remember { mutableStateOf(Prefs.recordSec.toString()) }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     DisposableEffect(Unit) {
         Monitor.need("float", Needs())
         onDispose { Monitor.need("float", null) }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        load = Prefs.ovLoad; thr = Prefs.ovThread; rec = Prefs.ovFps
-    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { panel = Prefs.ovPanel; thr = Prefs.ovThread }
 
     fun change(on: Boolean, apply: () -> Unit) {
         if (on && !Settings.canDrawOverlays(ctx)) {
@@ -123,66 +120,59 @@ fun FloatingScreen() {
         Text(stringResource(R.string.tab_floating), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
         Gap(10)
         Text(
-            loadPanelText(ctx, snap),
+            loadPanelText(ctx, snap, withFps = false),
             color = Color.White, fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 17.sp,
             modifier = Modifier.background(Color(0xCC0A0E14), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp)
         )
         Gap(6)
-        Text(stringResource(R.string.fl_hide_note), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.fl_how2), fontSize = 12.sp, color = muted)
         Gap(8)
         PermissionRows(all = false)
-        SwitchRow(stringResource(R.string.fl_load), stringResource(R.string.fl_load_desc), load, divider = false) { on ->
-            change(on) { load = on; Prefs.ovLoad = on }
+        SwitchRow(stringResource(R.string.fl_panel), stringResource(R.string.fl_panel_desc), panel, divider = false) { on ->
+            change(on) { panel = on; Prefs.ovPanel = on }
         }
         SwitchRow(stringResource(R.string.fl_thread), stringResource(R.string.fl_thread_desc), thr) { on ->
             change(on) { thr = on; Prefs.ovThread = on }
-        }
-        SwitchRow(stringResource(R.string.fl_rec), stringResource(R.string.fl_rec_desc), rec) { on ->
-            change(on) { rec = on; Prefs.ovFps = on }
         }
         if (acc.level == Level.BASIC) {
             Text(stringResource(R.string.fl_need_access), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(bottom = 6.dp))
         }
-        ListRow(stringResource(R.string.fl_adjust), onClick = { adjust = !adjust }, trailing = {
-            Text(if (adjust) "\u2039" else "\u203A", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        })
-        AnimatedVisibility(adjust) {
-            Column(Modifier.padding(bottom = 8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FieldChip(stringResource(R.string.f_fps), Prefs.showFps) { Prefs.showFps = it; MonitorService.sync(ctx) }
-                    FieldChip(stringResource(R.string.f_cpu), Prefs.showCpu) { Prefs.showCpu = it }
-                    FieldChip(stringResource(R.string.f_gpu), Prefs.showGpu) { Prefs.showGpu = it }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FieldChip(stringResource(R.string.f_ram), Prefs.showRam) { Prefs.showRam = it }
-                    FieldChip(stringResource(R.string.f_power), Prefs.showPower) { Prefs.showPower = it }
-                    FieldChip(stringResource(R.string.f_temp), Prefs.showTemp) { Prefs.showTemp = it }
-                }
-                Gap(6)
-                Text(stringResource(R.string.fl_opacity), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Slider(
-                    value = opacity, onValueChange = { opacity = it },
-                    onValueChangeFinished = { Prefs.ovOpacity = opacity.toInt(); MonitorService.sync(ctx) },
-                    valueRange = 30f..100f
-                )
-                Text(stringResource(R.string.fl_size), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Slider(
-                    value = size, onValueChange = { size = it },
-                    onValueChangeFinished = { Prefs.ovTextSize = size.toInt(); MonitorService.sync(ctx) },
-                    valueRange = 9f..16f
-                )
-                Text(stringResource(R.string.fl_length), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Gap(4)
-                Chips(
-                    listOf(
-                        "0" to stringResource(R.string.len_manual), "30" to stringResource(R.string.len_30),
-                        "60" to stringResource(R.string.len_60), "300" to stringResource(R.string.len_300)
-                    ), len
-                ) { len = it; Prefs.recordSec = it.toInt() }
+        SettingRow(stringResource(R.string.fl_fields), "") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FieldChip(stringResource(R.string.f_cpu), Prefs.showCpu) { Prefs.showCpu = it }
+                FieldChip(stringResource(R.string.f_gpu), Prefs.showGpu) { Prefs.showGpu = it }
+                FieldChip(stringResource(R.string.f_ram), Prefs.showRam) { Prefs.showRam = it }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FieldChip(stringResource(R.string.f_power), Prefs.showPower) { Prefs.showPower = it }
+                FieldChip(stringResource(R.string.f_temp), Prefs.showTemp) { Prefs.showTemp = it }
             }
         }
-        Gap(8)
-        Text(stringResource(R.string.fl_how), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SettingRow(stringResource(R.string.fl_look), "") {
+            Text(stringResource(R.string.fl_opacity), fontSize = 12.sp, color = muted)
+            Slider(
+                value = opacity, onValueChange = { opacity = it },
+                onValueChangeFinished = { Prefs.ovOpacity = opacity.toInt(); MonitorService.sync(ctx) },
+                valueRange = 30f..100f
+            )
+            Text(stringResource(R.string.fl_size), fontSize = 12.sp, color = muted)
+            Slider(
+                value = size, onValueChange = { size = it },
+                onValueChangeFinished = { Prefs.ovTextSize = size.toInt(); MonitorService.sync(ctx) },
+                valueRange = 9f..16f
+            )
+        }
+        SettingRow(
+            stringResource(R.string.fl_length),
+            stringResource(when (len) { "30" -> R.string.len_30; "60" -> R.string.len_60; "300" -> R.string.len_300; else -> R.string.len_manual })
+        ) {
+            Chips(
+                listOf(
+                    "0" to stringResource(R.string.len_manual), "30" to stringResource(R.string.len_30),
+                    "60" to stringResource(R.string.len_60), "300" to stringResource(R.string.len_300)
+                ), len
+            ) { len = it; Prefs.recordSec = it.toInt() }
+        }
     }
 }

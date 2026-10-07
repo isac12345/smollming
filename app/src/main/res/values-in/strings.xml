@@ -213,4 +213,12 @@
     <string name="ov_temp">Suhu</string>
     <string name="ov_threads">Thread tersibuk</string>
     <string name="ov_core">inti</string>
+    <string name="fl_panel">Panel melayang</string>
+    <string name="fl_panel_desc">Satu panel untuk FPS, info, dan rekam</string>
+    <string name="fl_fields">Isi panel info</string>
+    <string name="fl_look">Tampilan</string>
+    <string name="fl_how2">Ketuk panel untuk ganti tampilan. Tahan untuk menyembunyikan. Geser untuk memindahkan. Saat disembunyikan, pembacaan data berhenti.</string>
+    <string name="ov_rec_btn">Rekam</string>
+    <string name="ov_hidden">Panel disembunyikan. Munculkan lewat notifikasi.</string>
+    <string name="notif_show">Tampilkan</string>
 </resources>

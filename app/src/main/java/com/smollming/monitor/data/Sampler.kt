@@ -56,6 +56,9 @@ class Sampler(private val ctx: Context) {
     private var prevCntNs = 0L
     private var counterFail = 0
     private var zeroRun = 0
+    private var heldFps: FpsRes? = null
+    private var heldSeq = 0
+    private var heldPkg: String? = null
 
     fun sample(n: Needs, tick: Int): Snapshot {
         seq++
@@ -167,7 +170,12 @@ class Sampler(private val ctx: Context) {
         var threads: List<ThreadLoad> = emptyList()
         val pkg = fgPkg
         if (priv && pkg != null && pkg != ctx.packageName) {
-            if (n.fps) sampleFps(ses, pkg, nowNs)?.let { fps = it.fps; frameMs = it.frameMs; jank = it.jank }
+            if (n.fps) {
+                val r = sampleFps(ses, pkg, nowNs)
+                if (r != null) { heldFps = r; heldSeq = seq; heldPkg = pkg }
+                val use = r ?: heldFps?.takeIf { heldPkg == pkg && seq - heldSeq <= 3 }
+                use?.let { fps = it.fps; frameMs = it.frameMs; jank = it.jank }
+            }
             if (n.threads && fgPid > 0) threads = sampleThreads(ses, fgPid, nowNs)
         }
         if (priv && n.threadPid > 0) threads = sampleThreads(ses, n.threadPid, nowNs)

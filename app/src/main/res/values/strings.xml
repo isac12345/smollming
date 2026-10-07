@@ -213,4 +213,12 @@
     <string name="ov_temp">Temp</string>
     <string name="ov_threads">Busiest threads</string>
     <string name="ov_core">core</string>
+    <string name="fl_panel">Floating panel</string>
+    <string name="fl_panel_desc">One panel for FPS, info and recording</string>
+    <string name="fl_fields">Info panel contents</string>
+    <string name="fl_look">Appearance</string>
+    <string name="fl_how2">Tap the panel to switch views. Hold to hide. Drag to move. While hidden, nothing is read.</string>
+    <string name="ov_rec_btn">Record</string>
+    <string name="ov_hidden">Panel hidden. Use Show in the notification.</string>
+    <string name="notif_show">Show</string>
 </resources>
