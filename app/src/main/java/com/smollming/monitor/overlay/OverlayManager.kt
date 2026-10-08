@@ -199,6 +199,12 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     /** Called when the screen turns on or the phone is unlocked: some ROMs drop overlay windows, so add them again. */
     fun reattach() { removeAll(); sync() }
 
+    /** Some ROMs drop overlay windows silently. If a window we think is up is not attached, add it again. */
+    fun ensureAttached() {
+        val lost = (Prefs.ovPanel && mainOn && !root.isAttachedToWindow) || (Prefs.ovThread && thrOn && !thrTv.isAttachedToWindow)
+        if (lost) reattach()
+    }
+
     /** Called after a rotation: use the position saved for the new orientation, kept inside the screen. */
     fun onRotate() {
         moveToSaved(root, mainLp, mainOn, "panel", dp(8), dp(90))

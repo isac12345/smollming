@@ -29,6 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -42,7 +43,7 @@ class MonitorService : Service() {
             if (i.action == Intent.ACTION_SCREEN_OFF) { Monitor.setScreen(false); return }
             Monitor.setScreen(true)
             // Screen on / unlocked: some ROMs drop overlay windows meanwhile, so put them back.
-            if (!userHidden && ::om.isInitialized) om.reattach()
+            if (!userHidden && ::om.isInitialized) { om.reattach(); applyNeeds() }
         }
     }
 
@@ -60,6 +61,13 @@ class MonitorService : Service() {
             },
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
+        // Watchdog: every 30 s make sure the windows are really up and the sampler is running (screen on only).
+        scope.launch {
+            while (true) {
+                delay(30_000)
+                if (!userHidden) { om.ensureAttached(); applyNeeds() }
+            }
+        }
         scope.launch {
             combine(AppState.uiVisible, AppState.floatingTab) { v, f -> v && !f }.collect { om.setHidden(it) }
         }
@@ -147,8 +155,13 @@ class MonitorService : Service() {
             .addAction(Notification.Action.Builder(null as Icon?, getString(R.string.notif_stop), stop).build())
             .setOngoing(true)
             .build()
-        if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        else startForeground(1, n)
+        try {
+            if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            else startForeground(1, n)
+        } catch (e: Exception) {
+            // Background start not allowed by the system: stop quietly instead of crashing; opening the app starts it again.
+            stopSelf()
+        }
     }
 
     companion object {

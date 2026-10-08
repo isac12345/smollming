@@ -1,6 +1,7 @@
 package com.smollming.monitor.data
 
 import android.content.Context
+import android.os.PowerManager
 import android.os.SystemClock
 import com.smollming.monitor.access.Access
 import com.smollming.monitor.access.Level
@@ -26,6 +27,7 @@ object Monitor {
 
     private lateinit var app: Context
     private lateinit var sampler: Sampler
+    private lateinit var pm: PowerManager
     // One background-priority thread does all sampling, so it never fights with a game for CPU.
     private val dispatcher = Executors.newSingleThreadExecutor { r ->
         Thread({
@@ -49,6 +51,7 @@ object Monitor {
     fun init(ctx: Context) {
         app = ctx.applicationContext
         sampler = Sampler(app)
+        pm = app.getSystemService(Context.POWER_SERVICE) as PowerManager
     }
 
     @Synchronized
@@ -65,7 +68,10 @@ object Monitor {
     private suspend fun loop() {
         var tick = 0
         while (currentCoroutineContext().isActive && needs.isNotEmpty()) {
-            if (!screenOn) { delay(2000); continue }
+            if (!screenOn) {
+                // The "screen on" broadcast can be missed (ROM, freezer). Never stay paused while the screen is on.
+                if (pm.isInteractive) screenOn = true else { delay(2000); continue }
+            }
             val t0 = SystemClock.elapsedRealtime()
             val vals = needs.values.toList()
             val rec = recording.value != null
