@@ -134,6 +134,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         tv.setTextColor(Color.WHITE)
         tv.textSize = Prefs.ovTextSize.toFloat()
         tv.typeface = Typeface.MONOSPACE
+        tv.setHorizontallyScrolling(true)   // never wrap a line, whatever width the system gives
         tv.setPadding(dp(10), dp(6), dp(10), dp(6))
         val bg = if (red) Color.argb(235, 214, 69, 93) else Color.argb(Prefs.ovOpacity * 255 / 100, 10, 14, 20)
         tv.background = GradientDrawable().apply { cornerRadius = dp(if (pill) 40 else 12).toFloat(); setColor(bg) }
@@ -142,17 +143,24 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     /** Only touch the view when the text really changed, so nothing is re-measured needlessly. */
     private fun setText(tv: TextView, t: String) { if (tv.tag != t) { tv.tag = t; tv.text = t } }
 
+    /** Pixel width of the widest line of a TextView (0 when it is hidden or empty). */
+    private fun textWidth(tv: TextView): Int {
+        if (tv.visibility == View.GONE) return 0
+        var w = 0f
+        for (line in tv.text.toString().split('\n')) w = maxOf(w, tv.paint.measureText(line))
+        return if (w <= 0f) 0 else w.toInt() + tv.paddingLeft + tv.paddingRight + dp(2)
+    }
+
     /**
-     * Give the window the exact width its text needs. With WRAP_CONTENT, Android narrows a window that sits near
-     * the right edge and the text wraps; a fixed width avoids that. Then keep it inside the screen.
+     * Give the window the exact width its text needs (computed from the text itself, not from the system).
+     * With WRAP_CONTENT, Android narrows a window that sits near the right edge and the text wraps.
+     * A fixed width plus keeping the window inside the screen avoids that.
      */
-    private fun fit(v: View, lp: WindowManager.LayoutParams, on: Boolean) {
+    private fun fit(v: View, lp: WindowManager.LayoutParams, on: Boolean, width: Int) {
         if (!on) return
-        v.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-        val w = v.measuredWidth
         val ox = lp.x; val oy = lp.y
         var changed = false
-        if (w > 0 && lp.width != w) { lp.width = w; changed = true }
+        if (width > 0 && lp.width != width) { lp.width = width; changed = true }
         clampLp(v, lp)
         if (changed || lp.x != ox || lp.y != oy) { try { wm.updateViewLayout(v, lp) } catch (_: Exception) {} }
     }
@@ -208,7 +216,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
 
     fun update(s: Snapshot, rec: RecState?) {
         if (Prefs.ovPanel) render(s, rec)
-        if (Prefs.ovThread) { setText(thrTv, threadPanelText(ctx, s)); fit(thrTv, thrLp, thrOn) }
+        if (Prefs.ovThread) { setText(thrTv, threadPanelText(ctx, s)); fit(thrTv, thrLp, thrOn, textWidth(thrTv)) }
     }
 
     private fun render(s: Snapshot, rec: RecState?) {
@@ -231,7 +239,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
             }
         }
         if (pillRed != recording) { pillRed = recording; style(pillTv, true, recording) }
-        fit(root, mainLp, mainOn)
+        fit(root, mainLp, mainOn, maxOf(textWidth(infoTv), textWidth(recTv), textWidth(pillTv)))
     }
 
     private fun onMainTap(e: MotionEvent) {
