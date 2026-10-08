@@ -5,9 +5,12 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.DisplayMetrics
+import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -29,10 +32,12 @@ private enum class Mode { FPS, INFO }
  *  - the main panel: tap switches FPS pill <-> info view (with a Record button), recording shows a red pill,
  *    tap while recording stops it
  *  - the thread panel (separate, own switch)
- * Both can be dragged. Holding either one for 0.6 s hides everything (the notification brings it back).
+ * Both can be dragged but always stay inside the screen. Positions are remembered separately for portrait and
+ * landscape. Holding either one for 0.6 s hides everything (the notification brings it back).
  */
 class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val displays = ctx.getSystemService(DisplayManager::class.java)
     private val density = ctx.resources.displayMetrics.density
     private fun dp(v: Int) = (v * density).toInt()
     private val handler = Handler(Looper.getMainLooper())
@@ -48,12 +53,33 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     private var mainOn = false
     private var thrOn = false
 
+    /** Real screen size right now. Changes when the phone rotates. */
+    @Suppress("DEPRECATION")
+    private fun screen(): IntArray {
+        val m = DisplayMetrics()
+        displays.getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(m)
+        return intArrayOf(m.widthPixels, m.heightPixels)
+    }
+
+    private fun posKey(key: String): String { val s = screen(); return key + (if (s[0] > s[1]) "L" else "P") }
+
+    /** Keep a window fully inside the screen. */
+    private fun clampLp(v: View, lp: WindowManager.LayoutParams) {
+        val s = screen()
+        val w = if (lp.width > 0) lp.width else if (v.width > 0) v.width else dp(150)
+        val h = if (v.height > 0) v.height else dp(60)
+        lp.x = lp.x.coerceIn(0, maxOf(0, s[0] - w))
+        lp.y = lp.y.coerceIn(0, maxOf(0, s[1] - h))
+    }
+
     private fun params(key: String, defX: Int, defY: Int) = WindowManager.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, flags, PixelFormat.TRANSLUCENT
     ).apply {
         gravity = Gravity.TOP or Gravity.START
-        x = Prefs.posX(key, defX); y = Prefs.posY(key, defY)
+        x = Prefs.posX(posKey(key), defX); y = Prefs.posY(posKey(key), defY)
+        val s = screen()
+        x = x.coerceIn(0, maxOf(0, s[0] - dp(150))); y = y.coerceIn(0, maxOf(0, s[1] - dp(80)))
     }
 
     private val infoTv = TextView(ctx)
@@ -87,12 +113,15 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (e.rawX - tx).toInt(); val dy = (e.rawY - ty).toInt()
                     if (!moved && (abs(dx) > dp(6) || abs(dy) > dp(6))) { moved = true; handler.removeCallbacks(longRun) }
-                    if (moved) { lp.x = sx + dx; lp.y = sy + dy; try { wm.updateViewLayout(v, lp) } catch (_: Exception) {} }
+                    if (moved) {
+                        lp.x = sx + dx; lp.y = sy + dy; clampLp(v, lp)
+                        try { wm.updateViewLayout(v, lp) } catch (_: Exception) {}
+                    }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(longRun)
-                    if (long) { /* already hidden */ } else if (moved) Prefs.setPos(key, lp.x, lp.y) else onTap(e)
+                    if (long) { /* already hidden */ } else if (moved) Prefs.setPos(posKey(key), lp.x, lp.y) else onTap(e)
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> { handler.removeCallbacks(longRun); true }
@@ -112,6 +141,21 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
 
     /** Only touch the view when the text really changed, so nothing is re-measured needlessly. */
     private fun setText(tv: TextView, t: String) { if (tv.tag != t) { tv.tag = t; tv.text = t } }
+
+    /**
+     * Give the window the exact width its text needs. With WRAP_CONTENT, Android narrows a window that sits near
+     * the right edge and the text wraps; a fixed width avoids that. Then keep it inside the screen.
+     */
+    private fun fit(v: View, lp: WindowManager.LayoutParams, on: Boolean) {
+        if (!on) return
+        v.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        val w = v.measuredWidth
+        val ox = lp.x; val oy = lp.y
+        var changed = false
+        if (w > 0 && lp.width != w) { lp.width = w; changed = true }
+        clampLp(v, lp)
+        if (changed || lp.x != ox || lp.y != oy) { try { wm.updateViewLayout(v, lp) } catch (_: Exception) {} }
+    }
 
     private fun applyVisibility() {
         val v = if (hiddenByApp) View.GONE else View.VISIBLE
@@ -144,12 +188,27 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         if (thrOn) { try { wm.removeView(thrTv) } catch (_: Exception) {}; thrOn = false }
     }
 
+    /** Called when the screen turns on or the phone is unlocked: some ROMs drop overlay windows, so add them again. */
+    fun reattach() { removeAll(); sync() }
+
+    /** Called after a rotation: use the position saved for the new orientation, kept inside the screen. */
+    fun onRotate() {
+        moveToSaved(root, mainLp, mainOn, "panel", dp(8), dp(90))
+        moveToSaved(thrTv, thrLp, thrOn, "thread", dp(8), dp(300))
+    }
+
+    private fun moveToSaved(v: View, lp: WindowManager.LayoutParams, on: Boolean, key: String, defX: Int, defY: Int) {
+        lp.x = Prefs.posX(posKey(key), defX); lp.y = Prefs.posY(posKey(key), defY)
+        clampLp(v, lp)
+        if (on) { try { wm.updateViewLayout(v, lp) } catch (_: Exception) {} }
+    }
+
     /** Hide the panels while the Smollming window itself is open. */
     fun setHidden(h: Boolean) { hiddenByApp = h; applyVisibility() }
 
     fun update(s: Snapshot, rec: RecState?) {
         if (Prefs.ovPanel) render(s, rec)
-        if (Prefs.ovThread) setText(thrTv, threadPanelText(ctx, s))
+        if (Prefs.ovThread) { setText(thrTv, threadPanelText(ctx, s)); fit(thrTv, thrLp, thrOn) }
     }
 
     private fun render(s: Snapshot, rec: RecState?) {
@@ -172,6 +231,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
             }
         }
         if (pillRed != recording) { pillRed = recording; style(pillTv, true, recording) }
+        fit(root, mainLp, mainOn)
     }
 
     private fun onMainTap(e: MotionEvent) {

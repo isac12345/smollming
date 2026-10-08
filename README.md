@@ -8,7 +8,7 @@ atas aplikasi lain. **Tidak pernah mengubah pengaturan atau tweak sistem.**
 
 ## Screens / Layar
 - **Home**: banner, "Last opened" card (app, FPS, game booster status), tiles for Memory, CPU, GPU, Battery. Tap a tile for details (per-core bars, speed limits, swap/zram, ...). "Processes & threads" is a separate page.
-- **Floating**: one draggable panel with three views. Tap: FPS pill <-> info view with a Record button. Record: red pill with FPS, tap to stop. Hold: hide (notification button "Show" brings it back; nothing is read while hidden). The busiest-threads panel is separate with its own switch. Panels hide while the app window is open.
+- **Floating**: one draggable panel with three views. Tap: FPS pill <-> info view with a Record button. Record: red pill with FPS, tap to stop. Hold: hide (notification button "Show" brings it back; nothing is read while hidden). The busiest-threads panel is separate with its own switch. Panels hide while the app window is open. Panels always stay inside the screen (position remembered separately for portrait and landscape), are re-added when the screen turns on / unlocks, and the service is re-started when the app is opened. Settings > "Keep running" asks the system not to close the app in the background.
 - **FPS**: recordings with chart, frame time, 1% low, stutters, export CSV.
 - **Settings**: data access (Basic / Shizuku / Root), permissions, "This phone" check, language, theme, wallpaper, update speed (1/2/3 s), FPS method (Auto / Light / Detail), battery power calibration (display only).
 

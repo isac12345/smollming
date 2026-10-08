@@ -221,4 +221,6 @@
     <string name="ov_rec_btn">Rekam</string>
     <string name="ov_hidden">Panel disembunyikan. Munculkan lewat notifikasi.</string>
     <string name="notif_show">Tampilkan</string>
+    <string name="st_keep">Jaga tetap jalan</string>
+    <string name="st_keep_desc">Supaya panel melayang tidak dimatikan sistem</string>
 </resources>

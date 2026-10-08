@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.smollming.monitor.access.Access
 import com.smollming.monitor.core.AppState
+import com.smollming.monitor.overlay.MonitorService
 import com.smollming.monitor.core.LocaleHelper
 import com.smollming.monitor.core.Prefs
 import com.smollming.monitor.ui.AppBackground
@@ -30,7 +31,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); AppState.uiVisible.value = true }
+    override fun onStart() { super.onStart(); AppState.uiVisible.value = true; MonitorService.ensure(this) }
     override fun onStop() { AppState.uiVisible.value = false; super.onStop() }
 
     override fun onResume() {

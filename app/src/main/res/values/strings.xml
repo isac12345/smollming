@@ -221,4 +221,6 @@
     <string name="ov_rec_btn">Record</string>
     <string name="ov_hidden">Panel hidden. Use Show in the notification.</string>
     <string name="notif_show">Show</string>
+    <string name="st_keep">Keep running</string>
+    <string name="st_keep_desc">So the system does not close the floating panel</string>
 </resources>

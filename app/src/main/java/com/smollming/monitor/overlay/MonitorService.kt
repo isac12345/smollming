@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.IBinder
@@ -37,7 +38,12 @@ class MonitorService : Service() {
     private lateinit var om: OverlayManager
     private var userHidden = false
     private val screenRx = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { Monitor.setScreen(i.action == Intent.ACTION_SCREEN_ON) }
+        override fun onReceive(c: Context, i: Intent) {
+            if (i.action == Intent.ACTION_SCREEN_OFF) { Monitor.setScreen(false); return }
+            Monitor.setScreen(true)
+            // Screen on / unlocked: some ROMs drop overlay windows meanwhile, so put them back.
+            if (!userHidden && ::om.isInitialized) om.reattach()
+        }
     }
 
     override fun attachBaseContext(base: Context) { super.attachBaseContext(LocaleHelper.wrap(base)) }
@@ -49,7 +55,9 @@ class MonitorService : Service() {
         om = OverlayManager(this) { hideByUser() }
         ContextCompat.registerReceiver(
             this, screenRx,
-            IntentFilter().apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF) },
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT)
+            },
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
         scope.launch {
@@ -81,6 +89,10 @@ class MonitorService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_ENSURE) {      // the app was opened: make sure we are alive, keep the hidden state
+            if (!userHidden) { om.sync(); applyNeeds() }
+            return START_STICKY
+        }
         userHidden = false          // start, settings change, or the "Show" button
         om.sync()
         applyNeeds()
@@ -101,6 +113,11 @@ class MonitorService : Service() {
         applyNeeds()
         om.removeAll()
         Toast.makeText(this, R.string.ov_hidden, Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::om.isInitialized) om.onRotate()
     }
 
     override fun onDestroy() {
@@ -138,6 +155,14 @@ class MonitorService : Service() {
         private const val CHANNEL = "monitor"
         private const val ACTION_STOP = "com.smollming.monitor.STOP"
         private const val ACTION_SHOW = "com.smollming.monitor.SHOW"
+        private const val ACTION_ENSURE = "com.smollming.monitor.ENSURE"
+
+        /** Start the service if the settings want it and it is not running. Does not touch the hidden state. */
+        fun ensure(ctx: Context) {
+            if ((Prefs.ovPanel || Prefs.ovThread) && Settings.canDrawOverlays(ctx)) {
+                ContextCompat.startForegroundService(ctx, Intent(ctx, MonitorService::class.java).setAction(ACTION_ENSURE))
+            }
+        }
 
         /** Start, refresh or stop the service so it matches the settings. */
         fun sync(ctx: Context) {

@@ -1,5 +1,8 @@
 package com.smollming.monitor.ui
 
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -42,6 +45,17 @@ import com.smollming.monitor.core.findActivity
 import com.smollming.monitor.data.DeviceInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+/** Ask the system not to close Smollming in the background (the panel needs the service to stay alive). */
+fun openKeepAlive(ctx: android.content.Context) {
+    val pkg = Uri.parse("package:" + ctx.packageName)
+    val asked = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+    val first = if (asked) Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)
+    else Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)
+    try { ctx.startActivity(first.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {
+        try { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+    }
+}
 
 /** Choose and check Basic / Shizuku / Root. Used in Settings and in onboarding. */
 @Composable
@@ -175,6 +189,12 @@ private fun SettingsMain(onDevice: () -> Unit) {
             SwitchRow(stringResource(R.string.st_dual), checked = dual, divider = false) { dual = it; Prefs.calDual = it }
         }
         SwitchRow(stringResource(R.string.st_boot), checked = boot) { boot = it; Prefs.bootStart = it }
+        ListRow(
+            stringResource(R.string.st_keep), stringResource(R.string.st_keep_desc), onClick = { openKeepAlive(ctx) },
+            value = if (ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)) stringResource(R.string.fl_allowed) else null,
+            valueColor = MaterialTheme.colorScheme.secondary,
+            trailing = { Text("  \u203A", color = muted) }
+        )
         Gap(16)
         Text(stringResource(R.string.about_text), fontSize = 12.sp, color = muted)
         Text(stringResource(R.string.about_version, BuildConfig.VERSION_NAME), fontSize = 12.sp, color = muted)
