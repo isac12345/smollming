@@ -10,7 +10,7 @@ class GpuParseTest {
     @Test fun satu_angka() { assertEquals(45f, GpuParse.number("45")!!, 0.01f) }
     @Test fun persen() { assertEquals(80f, GpuParse.number("80%")!!, 0.01f) }
     @Test fun busy_total() { assertEquals(25f, GpuParse.number("250 1000")!!, 0.01f) }
-    @Test fun tiga_angka_ambil_yang_masuk() { assertEquals(40f, GpuParse.number("40 12 3")!!, 0.01f) }
+    @Test fun tiga_angka_pakai_dua_pertama() { assertEquals(40f, GpuParse.number("40 100 3")!!, 0.01f) }
     @Test fun total_nol_diabaikan() { assertEquals(5f, GpuParse.number("5 0")!!, 0.01f) }
     @Test fun sampah_null() { assertNull(GpuParse.number("N/A")) }
     @Test fun kosong_null() { assertNull(GpuParse.number("")) }

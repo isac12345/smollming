@@ -16,6 +16,7 @@ object GpuParse {
     fun number(raw: String): Float? {
         val nums = Regex("-?\\d+").findAll(raw).map { it.value.toLongOrNull() }.filterNotNull().toList()
         if (nums.isEmpty()) return null
+        // Dua angka = "busy total". Tiga angka: yang kedua biasanya total (format /proc/mali).
         if (nums.size >= 2) {
             val busy = nums[0].toFloat(); val total = nums[1].toFloat()
             if (total > 0) return (busy / total * 100f).coerceIn(0f, 100f)
