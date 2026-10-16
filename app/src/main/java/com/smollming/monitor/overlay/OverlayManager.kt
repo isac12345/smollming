@@ -87,9 +87,10 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     private val pillTv = TextView(ctx)
     private val root = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
+        gravity = android.view.Gravity.CENTER_HORIZONTAL
         addView(infoTv)
-        addView(recTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
-        addView(pillTv)
+        addView(recTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); gravity = android.view.Gravity.CENTER_HORIZONTAL })
+        addView(pillTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL })
     }
     private val mainLp = params("panel", dp(8), dp(90))
     private val thrTv = TextView(ctx)
@@ -134,8 +135,9 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         tv.setTextColor(Color.WHITE)
         tv.textSize = Prefs.ovTextSize.toFloat()
         tv.typeface = Typeface.MONOSPACE
+        tv.gravity = android.view.Gravity.CENTER
         tv.setHorizontallyScrolling(true)   // never wrap a line, whatever width the system gives
-        tv.setPadding(dp(10), dp(6), dp(10), dp(6))
+        tv.setPadding(dp(14), dp(8), dp(14), dp(8))
         val bg = if (red) Color.argb(235, 214, 69, 93) else Color.argb(Prefs.ovOpacity * 255 / 100, 10, 14, 20)
         tv.background = GradientDrawable().apply { cornerRadius = dp(if (pill) 40 else 12).toFloat(); setColor(bg) }
     }
@@ -236,7 +238,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         when (m) {
             0 -> setText(pillTv, "$fps FPS")
             1 -> {
-                setText(infoTv, loadPanelText(ctx, s))
+                setText(infoTv, loadPanelCompact(ctx, s))
                 setText(recTv, "\u25CF " + ctx.getString(R.string.ov_rec_btn))
             }
             else -> {
