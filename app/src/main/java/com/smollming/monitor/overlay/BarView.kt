@@ -43,6 +43,8 @@ class BarView(c: Context) : LinearLayout(c) {
             (v * resources.displayMetrics.density).toInt()
     }
 
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
     val dot = Dot(c)
     val text = TextView(c)
 
