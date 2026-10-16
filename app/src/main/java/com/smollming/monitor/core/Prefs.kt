@@ -56,14 +56,6 @@ object Prefs {
     fun posX(k: String, d: Int) = sp.getInt("x_$k", d)
     fun posY(k: String, d: Int) = sp.getInt("y_$k", d)
     fun setPos(k: String, x: Int, y: Int) { sp.edit().putInt("x_$k", x).putInt("y_$k", y).apply() }
-
-    /** Posisi bar sebagai fraksi 0..1 dari lebar layar (aman kalau resolusi/rotasi berubah). */
-    fun barF(k: String, d: Float) = sp.getFloat("bf_$k", d)
-    fun setBarF(k: String, f: Float) { sp.edit().putFloat("bf_$k", f.coerceIn(0f, 1f)).apply() }
-    var barMin by Pref("bar_min", false)   // bar dalam keadaan ciut atau tidak
-    var barVertical by Pref("bar_vert", false)
-    var barColor by Pref("bar_color", 0)
-    var barItem by Pref("bar_item", 0)
 }
 
 /** Values the Compose UI reacts to. */

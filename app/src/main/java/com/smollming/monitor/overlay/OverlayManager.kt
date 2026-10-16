@@ -1,225 +1,127 @@
 package com.smollming.monitor.overlay
 
 import android.content.Context
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
+import android.os.SystemClock
 import android.util.DisplayMetrics
-import android.util.TypedValue
 import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.smollming.monitor.R
 import com.smollming.monitor.core.Prefs
-import com.smollming.monitor.data.CsvLog
-import android.widget.Toast
-import com.smollming.monitor.data.GpuResult
 import com.smollming.monitor.data.Monitor
 import com.smollming.monitor.data.RecState
 import com.smollming.monitor.data.Snapshot
 import kotlin.math.abs
 
-private const val BTN_RED = "#C0405A"
-private const val BTN_DARK = "#2C2F36"
-
-/** Logika posisi bar: fraksi 0..1 dari lebar layar, murni (bisa diuji tanpa HP). */
-object BarPos {
-    /** Fraksi -> piksel X, dijepit supaya bar tidak keluar layar. */
-    fun toPx(frac: Float, barW: Int, scrW: Int): Int {
-        val max = maxOf(0, scrW - barW)
-        return (frac.coerceIn(0f, 1f) * max).toInt()
-    }
-
-    /** Piksel X -> fraksi 0..1. */
-    fun toFrac(x: Int, barW: Int, scrW: Int): Float {
-        val max = maxOf(0, scrW - barW)
-        if (max <= 0) return 0.5f
-        return (x.toFloat() / max).coerceIn(0f, 1f)
-    }
-}
+private enum class Mode { FPS, INFO }
 
 /**
- * Satu bar tipis di tepi atas: [rekam layar] [rekam FPS] [angka] [ciut].
- * - Hanya digeser horizontal (Y tetap di atas). Posisi = fraksi lebar layar,
- *   tersimpan terpisah untuk portrait dan landscape.
- * - Tombol tidak memicu geser. Sentuhan di luar bar sampai ke game.
+ * Two plain-view windows:
+ *  - the main panel: tap switches FPS pill <-> info view (with a Record button), recording shows a red pill,
+ *    tap while recording stops it
+ *  - the thread panel (separate, own switch)
+ * Both can be dragged but always stay inside the screen. Positions are remembered separately for portrait and
+ * landscape. Holding either one for 0.6 s hides everything (the notification brings it back).
  */
 class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val displays = ctx.getSystemService(DisplayManager::class.java)
     private val density = ctx.resources.displayMetrics.density
     private fun dp(v: Int) = (v * density).toInt()
-    private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
     private val handler = Handler(Looper.getMainLooper())
     private val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
         WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
         WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
 
+    private var hiddenByApp = false
+    private var mode = Mode.FPS
     private var lastSnap: Snapshot? = null
-    private var min = false
-    private var logOn = false
+    private var lastRec: RecState? = null
+    private var pillRed: Boolean? = null
     private var mainOn = false
     private var thrOn = false
-    private var hiddenByApp = false
 
+    /** Real screen size right now. Changes when the phone rotates. */
+    @Suppress("DEPRECATION")
     private fun screen(): IntArray {
-        @Suppress("DEPRECATION")
         val m = DisplayMetrics()
-        @Suppress("DEPRECATION")
         displays.getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(m)
         return intArrayOf(m.widthPixels, m.heightPixels)
     }
 
-    private fun land(): Boolean { val s = screen(); return s[0] > s[1] }
-    private fun posKey() = if (land()) "barL" else "barP"
+    private fun posKey(key: String): String { val s = screen(); return key + (if (s[0] > s[1]) "L" else "P") }
 
-    private fun statusH(): Int {
-        val id = ctx.resources.getIdentifier("status_bar_height", "dimen", "android")
-        return if (id > 0) ctx.resources.getDimensionPixelSize(id) else dp(24)
+    /** Keep a window fully inside the screen. */
+    private fun clampLp(v: View, lp: WindowManager.LayoutParams) {
+        val s = screen()
+        val w = if (lp.width > 0) lp.width else if (v.width > 0) v.width else dp(150)
+        val h = if (v.height > 0) v.height else dp(60)
+        lp.x = lp.x.coerceIn(0, maxOf(0, s[0] - w))
+        lp.y = lp.y.coerceIn(0, maxOf(0, s[1] - h))
     }
 
-    private val bar = BarView(ctx)
-    private val dot = bar.dot
-    private val statsTv = bar.text
-    private val barLp = WindowManager.LayoutParams(
+    private fun params(key: String, defX: Int, defY: Int) = WindowManager.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, flags, PixelFormat.TRANSLUCENT
     ).apply {
         gravity = Gravity.TOP or Gravity.START
-        if (Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode =
-            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        x = Prefs.posX(posKey(key), defX); y = Prefs.posY(posKey(key), defY)
+        val s = screen()
+        x = x.coerceIn(0, maxOf(0, s[0] - dp(150))); y = y.coerceIn(0, maxOf(0, s[1] - dp(80)))
     }
 
+    private val infoTv = TextView(ctx)
+    private val recTv = TextView(ctx)
+    private val pillTv = TextView(ctx)
+    private val root = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(infoTv)
+        addView(recTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        addView(pillTv)
+    }
+    private val mainLp = params("panel", dp(8), dp(90))
     private val thrTv = TextView(ctx)
-    private val thrLp = WindowManager.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, flags, PixelFormat.TRANSLUCENT
-    ).apply {
-        gravity = Gravity.TOP or Gravity.START
-        x = Prefs.posX(thKey(), dp(8))
-        y = Prefs.posY(thKey(), dp(300))
-    }
-
-    private fun thKey(): String { val s = screen(); return "thread" + (if (s[0] > s[1]) "L" else "P") }
-
-    private var longPressed = false
+    private val thrLp = params("thread", dp(8), dp(300))
 
     init {
-        min = Prefs.barMin
-        placeBar()
-        // Geser bebas (dua sumbu). Tap = ciut/buka, tahan = sembunyikan semua.
-        var sx = 0; var sy = 0; var tx = 0f; var ty = 0f; var moved = false
-        val longRun = Runnable { if (!moved) { longPressed = true; onHide() } }
-        bar.setOnTouchListener { _, e ->
+        attachTouch(root, mainLp, "panel") { e -> onMainTap(e) }
+        attachTouch(thrTv, thrLp, "thread") { }
+    }
+
+    /** Drag to move, short tap = onTap, long press = hide everything. */
+    private fun attachTouch(v: View, lp: WindowManager.LayoutParams, key: String, onTap: (MotionEvent) -> Unit) {
+        var sx = 0; var sy = 0; var tx = 0f; var ty = 0f; var moved = false; var long = false
+        val longRun = Runnable { long = true; onHide() }
+        v.setOnTouchListener { _, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    sx = barLp.x; sy = barLp.y; tx = e.rawX; ty = e.rawY
-                    moved = false; longPressed = false
+                    sx = lp.x; sy = lp.y; tx = e.rawX; ty = e.rawY; moved = false; long = false
                     handler.postDelayed(longRun, 600); true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (e.rawX - tx).toInt(); val dy = (e.rawY - ty).toInt()
-                    if (!moved && (abs(dx) > slop || abs(dy) > slop)) {
-                        moved = true; handler.removeCallbacks(longRun)
-                    }
-                    if (moved) { moveBar(sx + dx, sy + dy) }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    handler.removeCallbacks(longRun)
-                    if (moved) saveBar() else if (!longPressed) toggleMin()
-                    true
-                }
-                MotionEvent.ACTION_CANCEL -> { handler.removeCallbacks(longRun); true }
-                else -> false
-            }
-        }
-        dot.setOnClickListener {
-            Monitor.toggleRecord()
-            lastSnap?.let { render(it, Monitor.recording.value) }
-        }
-        // panel thread lama: teks + geser bebas seperti dulu
-        attachThr()
-    }
-
-    /** Ukur bar sekali, lalu pakai lebarnya untuk clamp dan simpan posisi. */
-    private fun barWidth(): Int {
-        val s = screen()
-        bar.measure(View.MeasureSpec.makeMeasureSpec(s[0], View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(s[1], View.MeasureSpec.AT_MOST))
-        return bar.measuredWidth
-    }
-
-    private fun placeBar() {
-        val s = screen()
-        barLp.x = BarPos.toPx(Prefs.barF(posKey(), 0.5f), barWidth(), s[0])
-        barLp.y = BarPos.toPx(Prefs.barF(posKey() + "Y", -1f), bar.measuredHeight, s[1])
-        if (Prefs.barF(posKey() + "Y", -1f) < 0f) barLp.y = statusH() + dp(4)
-    }
-
-    private fun moveBar(x: Int, y: Int) {
-        val s = screen()
-        val w = barWidth()
-        barLp.x = BarPos.toPx(BarPos.toFrac(x, w, s[0]), w, s[0])
-        barLp.y = BarPos.toPx(BarPos.toFrac(y, bar.measuredHeight, s[1]), bar.measuredHeight, s[1])
-        try { wm.updateViewLayout(bar, barLp) } catch (_: Exception) {}
-    }
-
-    private fun saveBar() {
-        val s = screen()
-        Prefs.setBarF(posKey(), BarPos.toFrac(barLp.x, barWidth(), s[0]))
-        Prefs.setBarF(posKey() + "Y", BarPos.toFrac(barLp.y, bar.measuredHeight, s[1]))
-    }
-
-    private fun toggleMin() {
-        min = !min
-        Prefs.barMin = min
-        lastSnap?.let { render(it, Monitor.recording.value) }
-    }
-
-    /** Panel thread juga jadi tempat log CSV: tekan lama 1.2 detik = mulai/stop. */
-    private fun attachThr() {
-        thrTv.setOnLongClickListener {
-            val (started, name) = CsvLog.toggle(ctx)
-            logOn = started
-            Toast.makeText(ctx, if (started) "FPS log: $name" else "FPS log berhenti: $name", Toast.LENGTH_SHORT).show()
-            true
-        }
-        var sx = 0; var sy = 0; var tx = 0f; var ty = 0f; var moved = false
-        val longRun = Runnable { onHide() }
-        thrTv.setOnTouchListener { _, e ->
-            when (e.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    sx = thrLp.x; sy = thrLp.y; tx = e.rawX; ty = e.rawY; moved = false
-                    handler.postDelayed(longRun, 600); true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = (e.rawX - tx).toInt(); val dy = (e.rawY - ty).toInt()
-                    if (!moved && (abs(dx) > slop || abs(dy) > slop)) { moved = true; handler.removeCallbacks(longRun) }
+                    if (!moved && (abs(dx) > dp(6) || abs(dy) > dp(6))) { moved = true; handler.removeCallbacks(longRun) }
                     if (moved) {
-                        thrLp.x = sx + dx; thrLp.y = sy + dy
-                        try { wm.updateViewLayout(thrTv, thrLp) } catch (_: Exception) {}
+                        lp.x = sx + dx; lp.y = sy + dy; clampLp(v, lp)
+                        try { wm.updateViewLayout(v, lp) } catch (_: Exception) {}
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(longRun)
-                    if (moved) Prefs.setPos(thKey(), thrLp.x, thrLp.y)
+                    if (long) { /* already hidden */ } else if (moved) Prefs.setPos(posKey(key), lp.x, lp.y) else onTap(e)
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> { handler.removeCallbacks(longRun); true }
@@ -228,67 +130,59 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         }
     }
 
-    private fun styleThr() {
-        thrTv.setTextColor(Color.WHITE)
-        thrTv.textSize = Prefs.ovTextSize.toFloat()
-        thrTv.typeface = Typeface.MONOSPACE
-        thrTv.setHorizontallyScrolling(true)
-        thrTv.setPadding(dp(10), dp(6), dp(10), dp(6))
-        thrTv.background = GradientDrawable().apply {
-            cornerRadius = dp(12).toFloat()
-            setColor(Color.argb(Prefs.ovOpacity * 255 / 100, 10, 14, 20))
-        }
+    private fun style(tv: TextView, pill: Boolean, red: Boolean) {
+        tv.setTextColor(Color.WHITE)
+        tv.textSize = Prefs.ovTextSize.toFloat()
+        tv.typeface = Typeface.MONOSPACE
+        tv.setHorizontallyScrolling(true)   // never wrap a line, whatever width the system gives
+        tv.setPadding(dp(10), dp(6), dp(10), dp(6))
+        val bg = if (red) Color.argb(235, 214, 69, 93) else Color.argb(Prefs.ovOpacity * 255 / 100, 10, 14, 20)
+        tv.background = GradientDrawable().apply { cornerRadius = dp(if (pill) 40 else 12).toFloat(); setColor(bg) }
     }
 
-    private fun setText(tv: TextView, t: CharSequence) { if (tv.tag != t.toString()) { tv.tag = t.toString(); tv.text = t } }
+    /** Only touch the view when the text really changed, so nothing is re-measured needlessly. */
+    private fun setText(tv: TextView, t: String) { if (tv.tag != t) { tv.tag = t; tv.text = t } }
 
-    private fun gpuText(s: Snapshot): String = when {
-        s.gpuPct != null -> "${s.gpuPct!!.toInt()}%"
-        s.gpuMhz != null -> "${s.gpuMhz}MHz"
-        else -> "--"
+    /** Pixel width of the widest line of a TextView (0 when it is hidden or empty). */
+    private fun textWidth(tv: TextView): Int {
+        if (tv.visibility == View.GONE) return 0
+        var w = 0f
+        for (line in tv.text.toString().split('\n')) w = maxOf(w, tv.paint.measureText(line))
+        return if (w <= 0f) 0 else w.toInt() + tv.paddingLeft + tv.paddingRight + dp(2)
     }
 
-    private fun tempText(s: Snapshot): String {
-        val t = s.socTempC ?: s.battTempC ?: return "--"
-        return "${t.toInt()}°C"
-    }
-
-    private fun statsText(s: Snapshot): SpannableString {
-        val parts: List<String> = if (min) emptyList()
-        else if (land()) listOf(
-            "FPS ${s.fps?.toInt()?.toString() ?: "--"}",
-            "CPU ${s.cpuPct?.toInt()?.toString()?.plus("%") ?: "--"}",
-            "GPU ${gpuText(s)}",
-            tempText(s)
-        )
-        else listOf(s.fps?.toInt()?.toString() ?: "--", tempText(s))
-        val raw = parts.joinToString(" | ")
-        val sp = SpannableString(raw)
-        var i = raw.indexOf('|')
-        while (i >= 0) {
-            sp.setSpan(ForegroundColorSpan(Color.argb(90, 255, 255, 255)), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            i = raw.indexOf('|', i + 1)
-        }
-        return sp
+    /**
+     * Give the window the exact width its text needs (computed from the text itself, not from the system).
+     * With WRAP_CONTENT, Android narrows a window that sits near the right edge and the text wraps.
+     * A fixed width plus keeping the window inside the screen avoids that.
+     */
+    private fun fit(v: View, lp: WindowManager.LayoutParams, on: Boolean, width: Int) {
+        if (!on) return
+        val ox = lp.x; val oy = lp.y
+        var changed = false
+        if (width > 0 && lp.width != width) { lp.width = width; changed = true }
+        clampLp(v, lp)
+        if (changed || lp.x != ox || lp.y != oy) { try { wm.updateViewLayout(v, lp) } catch (_: Exception) {} }
     }
 
     private fun applyVisibility() {
         val v = if (hiddenByApp) View.GONE else View.VISIBLE
-        bar.visibility = v; thrTv.visibility = v
+        root.visibility = v; thrTv.visibility = v
     }
 
+    /** Add or remove the windows to match the settings and re-apply their look. */
     fun sync() {
-        val P = com.smollming.monitor.core.Prefs
-        if (P.ovPanel) {
+        if (Prefs.ovPanel) {
+            style(infoTv, false, false); style(recTv, true, true); style(pillTv, true, false); pillRed = false
             applyVisibility()
-            if (!mainOn) { try { wm.addView(bar, barLp); mainOn = true } catch (_: Exception) {} }
-            lastSnap?.let { render(it, null) }
+            if (!mainOn) { try { wm.addView(root, mainLp); mainOn = true } catch (_: Exception) {} }
+            lastSnap?.let { render(it, lastRec) }
         } else if (mainOn) {
-            try { wm.removeView(bar) } catch (_: Exception) {}
+            try { wm.removeView(root) } catch (_: Exception) {}
             mainOn = false
         }
-        if (P.ovThread) {
-            styleThr()
+        if (Prefs.ovThread) {
+            style(thrTv, false, false)
             applyVisibility()
             if (!thrOn) { try { wm.addView(thrTv, thrLp); thrOn = true } catch (_: Exception) {} }
         } else if (thrOn) {
@@ -298,53 +192,72 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     }
 
     fun removeAll() {
-        if (mainOn) { try { wm.removeView(bar) } catch (_: Exception) {}; mainOn = false }
+        if (mainOn) { try { wm.removeView(root) } catch (_: Exception) {}; mainOn = false }
         if (thrOn) { try { wm.removeView(thrTv) } catch (_: Exception) {}; thrOn = false }
     }
 
+    /** Called when the screen turns on or the phone is unlocked: some ROMs drop overlay windows, so add them again. */
     fun reattach() { removeAll(); sync() }
 
+    /** Some ROMs drop overlay windows silently. If a window we think is up is not attached, add it again. */
     fun ensureAttached() {
-        val P = com.smollming.monitor.core.Prefs
-        val lost = (P.ovPanel && mainOn && !bar.isAttachedToWindow) ||
-            (P.ovThread && thrOn && !thrTv.isAttachedToWindow)
+        val lost = (Prefs.ovPanel && mainOn && !root.isAttachedToWindow) || (Prefs.ovThread && thrOn && !thrTv.isAttachedToWindow)
         if (lost) reattach()
     }
 
+    /** Called after a rotation: use the position saved for the new orientation, kept inside the screen. */
     fun onRotate() {
-        placeBar()
-        if (mainOn) { try { wm.updateViewLayout(bar, barLp) } catch (_: Exception) {} }
-        val P = com.smollming.monitor.core.Prefs
-        thrLp.x = P.posX(thKey(), dp(8)); thrLp.y = P.posY(thKey(), dp(300))
-        if (thrOn) { try { wm.updateViewLayout(thrTv, thrLp) } catch (_: Exception) {} }
+        moveToSaved(root, mainLp, mainOn, "panel", dp(8), dp(90))
+        moveToSaved(thrTv, thrLp, thrOn, "thread", dp(8), dp(300))
     }
 
+    private fun moveToSaved(v: View, lp: WindowManager.LayoutParams, on: Boolean, key: String, defX: Int, defY: Int) {
+        lp.x = Prefs.posX(posKey(key), defX); lp.y = Prefs.posY(posKey(key), defY)
+        clampLp(v, lp)
+        if (on) { try { wm.updateViewLayout(v, lp) } catch (_: Exception) {} }
+    }
+
+    /** Hide the panels while the Smollming window itself is open. */
     fun setHidden(h: Boolean) { hiddenByApp = h; applyVisibility() }
 
     fun update(s: Snapshot, rec: RecState?) {
-        val P = com.smollming.monitor.core.Prefs
-        if (P.ovPanel) render(s, rec)
-        if (P.ovThread) {
-            setText(thrTv, threadPanelText(ctx, s))
-            if (thrOn) { try { wm.updateViewLayout(thrTv, thrLp) } catch (_: Exception) {} }
-        }
+        if (Prefs.ovPanel) render(s, rec)
+        if (Prefs.ovThread) { setText(thrTv, threadPanelText(ctx, s)); fit(thrTv, thrLp, thrOn, textWidth(thrTv)) }
     }
 
     private fun render(s: Snapshot, rec: RecState?) {
-        lastSnap = s
+        lastSnap = s; lastRec = rec
         val recording = rec != null
-        bar.setRecording(recording)
-        statsTv.visibility = if (min) View.GONE else View.VISIBLE
-        setText(statsTv, statsText(s))
-        placeBarKeepX()
+        val fps = s.fps?.let { "%.0f".format(it) } ?: "--"
+        val m = if (recording) 2 else if (mode == Mode.INFO) 1 else 0   // 0 FPS pill, 1 info + button, 2 recording pill
+        infoTv.visibility = if (m == 1) View.VISIBLE else View.GONE
+        recTv.visibility = if (m == 1) View.VISIBLE else View.GONE
+        pillTv.visibility = if (m == 1) View.GONE else View.VISIBLE
+        when (m) {
+            0 -> setText(pillTv, "$fps FPS")
+            1 -> {
+                setText(infoTv, loadPanelText(ctx, s))
+                setText(recTv, "\u25CF " + ctx.getString(R.string.ov_rec_btn))
+            }
+            else -> {
+                val sec = ((SystemClock.elapsedRealtime() - (rec?.startMs ?: 0L)) / 1000).toInt()
+                setText(pillTv, "\u25A0 %02d:%02d \u00B7 %s FPS".format(sec / 60, sec % 60, fps))
+            }
+        }
+        if (pillRed != recording) { pillRed = recording; style(pillTv, true, recording) }
+        fit(root, mainLp, mainOn, maxOf(textWidth(infoTv), textWidth(recTv), textWidth(pillTv)))
     }
 
-    /** Samakan posisi X dengan fraksi tersimpan tanpa menggeser saat teks berubah lebar. */
-    private fun placeBarKeepX() {
-        val w = barWidth()
-        // kunci titik tengah: bar tidak loncat saat teks berubah lebar atau saat ciut
-        val cx = barLp.x + w / 2
-        barLp.x = BarPos.toPx(BarPos.toFrac(cx, w, screen()[0]), w, screen()[0])
-        if (mainOn) { try { wm.updateViewLayout(bar, barLp) } catch (_: Exception) {} }
+    private fun onMainTap(e: MotionEvent) {
+        if (Monitor.recording.value != null) {
+            Monitor.toggleRecord(); mode = Mode.FPS
+        } else if (mode == Mode.FPS) {
+            mode = Mode.INFO
+        } else {
+            val onButton = recTv.visibility == View.VISIBLE &&
+                e.x >= recTv.left && e.x <= recTv.right && e.y >= recTv.top && e.y <= recTv.bottom
+            if (onButton) Monitor.toggleRecord() else mode = Mode.FPS
+        }
+        lastSnap?.let { render(it, Monitor.recording.value) }
     }
 }

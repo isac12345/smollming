@@ -88,7 +88,6 @@ object Monitor {
                 val s = sampler.sample(n, tick)
                 snapshot.value = s
                 trackApp(s)
-                CsvLog.tick(s)
                 onSample(s)
             } catch (e: CancellationException) {
                 throw e
