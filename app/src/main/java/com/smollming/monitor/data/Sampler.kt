@@ -31,6 +31,7 @@ class Sampler(private val ctx: Context) {
     private var clusters: List<Cluster> = emptyList()
     private var setupLevel: Level? = null
     private var baseScript = ""
+    private var gpuProbe: GpuProbe? = null
     private var seq = 0
     private var prevStat = HashMap<String, LongArray>()
     private var prevProc = HashMap<Int, Long>()
@@ -151,6 +152,14 @@ class Sampler(private val ctx: Context) {
             }
         }
         if (gpuPct == null) gpuPct = busy
+        // Jalan baru: kalau skrip tidak dapat apa-apa, tanya GpuProbe (EGL + pindai dinamis + su).
+        if (gpuPct == null && gpuMhz == null && gpuProbe != null) {
+            when (val g = gpuProbe!!.read()) {
+                is GpuResult.Load -> gpuPct = g.pct
+                is GpuResult.Freq -> gpuMhz = g.mhz
+                GpuResult.None -> {}
+            }
+        }
 
         if (tick % 5 == 0) lastSoc = parseTherm(sec["THERM"].orEmpty())
 
@@ -244,6 +253,31 @@ class Sampler(private val ctx: Context) {
             .replace("@GPULOAD@", loads.distinct().take(12).joinToString(" "))
             .replace("@GPUFREQ@", freqs.distinct().take(12).joinToString(" "))
         setupLevel = lvl
+        // Probe GPU Kotlin (jalan di thread sampler, ada jeda 500ms di dalamnya).
+        try {
+            val direct: (String) -> String? = { p ->
+                try {
+                    val f = java.io.File(p)
+                    if (f.isFile && f.canRead()) f.bufferedReader().readLine() else null
+                } catch (_: Exception) { null }
+            }
+            val suSes = if (lvl == Level.ROOT) ses else null
+            val read: (String) -> String? = { p ->
+                direct(p) ?: try {
+                    suSes?.exec("cat '$p'", 3000)?.lineSequence()?.firstOrNull()
+                } catch (_: Exception) { null }
+            }
+            val dirs: (String) -> List<String> = { d ->
+                try {
+                    val local = java.io.File(d).list()?.toList() ?: emptyList()
+                    if (local.isNotEmpty()) local
+                    else suSes?.exec("ls '$d' 2>/dev/null", 3000)
+                        ?.lineSequence()?.map { it.trim() }?.filter { it.isNotEmpty() }?.toList() ?: emptyList()
+                } catch (_: Exception) { emptyList() }
+            }
+            val probe = GpuProbe(read, dirs)
+            if (probe.probe(GpuGl.family()) != null) gpuProbe = probe
+        } catch (_: Exception) { gpuProbe = null }
     }
 
     private fun hzToMhz(v: Long): Int = when {

@@ -29,6 +29,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+      - name: Unit test
+        run: gradle testDebugUnitTest --stacktrace
       - name: Build release APK (not debuggable, fast UI)
         run: gradle assembleRelease --stacktrace
       - name: Rename APK
