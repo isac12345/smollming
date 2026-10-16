@@ -239,27 +239,28 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         attachThr()
     }
 
-    private fun placeBar() {
+    /** Ukur bar sekali, lalu pakai lebarnya untuk clamp dan simpan posisi. */
+    private fun barWidth(): Int {
         val s = screen()
         bar.measure(View.MeasureSpec.makeMeasureSpec(s[0], View.MeasureSpec.AT_MOST),
             View.MeasureSpec.makeMeasureSpec(s[1], View.MeasureSpec.AT_MOST))
-        val w = bar.measuredWidth
-        barLp.x = BarPos.toPx(Prefs.barF(posKey(), 0.5f), w, s[0])
+        return bar.measuredWidth
+    }
+
+    private fun placeBar() {
+        val s = screen()
+        barLp.x = BarPos.toPx(Prefs.barF(posKey(), 0.5f), barWidth(), s[0])
         barLp.y = statusH() + dp(4)
     }
 
     private fun moveBar(x: Int) {
-        bar.measure(View.MeasureSpec.makeMeasureSpec(screen()[0], View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(screen()[1], View.MeasureSpec.AT_MOST))
-        barLp.x = BarPos.toPx(BarPos.toFrac(x, bar.measuredWidth, screen()[0]).let { it }, bar.measuredWidth, screen()[0])
+        val w = barWidth()
+        barLp.x = BarPos.toPx(BarPos.toFrac(x, w, screen()[0]), w, screen()[0])
         try { wm.updateViewLayout(bar, barLp) } catch (_: Exception) {}
     }
 
     private fun saveBar() {
-        val s = screen()
-        bar.measure(View.MeasureSpec.makeMeasureSpec(s[0], View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(s[1], View.MeasureSpec.AT_MOST))
-        Prefs.setBarF(posKey(), BarPos.toFrac(barLp.x, bar.measuredWidth, s[0]))
+        Prefs.setBarF(posKey(), BarPos.toFrac(barLp.x, barWidth(), screen()[0]))
     }
 
     private fun attachThr() {
