@@ -25,9 +25,9 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import com.smollming.monitor.core.Prefs
 import com.smollming.monitor.data.CsvLog
+import android.widget.Toast
 import com.smollming.monitor.data.GpuResult
 import com.smollming.monitor.data.Monitor
 import com.smollming.monitor.data.RecState
@@ -36,64 +36,6 @@ import kotlin.math.abs
 
 private const val BTN_RED = "#C0405A"
 private const val BTN_DARK = "#2C2F36"
-
-/** Tombol bulat 18dp yang digambar sendiri: rekam, log FPS, ciut. */
-private class BarButton(ctx: Context) : View(ctx) {
-    var kind = 0 // 0 rekam, 1 log, 2 ciut
-    var on = false
-    var flip = false
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var d = 0f
-
-    override fun onMeasure(w: Int, h: Int) {
-        d = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 18f, resources.displayMetrics)
-        setMeasuredDimension(d.toInt(), d.toInt())
-    }
-
-    override fun onDraw(c: Canvas) {
-        val r = d / 2f
-        p.style = Paint.Style.FILL
-        p.color = Color.parseColor(if (kind == 0 || on) BTN_RED else BTN_DARK)
-        c.drawCircle(r, r, r, p)
-        p.color = Color.WHITE
-        when (kind) {
-            0 -> if (on) {
-                val s = d * 0.28f
-                c.drawRect(r - s / 2, r - s / 2, r + s / 2, r + s / 2, p)
-            } else {
-                c.drawCircle(r, r, d * 0.17f, p)
-            }
-            1 -> { // garis aktivitas
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = d * 0.09f
-                p.strokeCap = Paint.Cap.ROUND
-                p.strokeJoin = Paint.Join.ROUND
-                val w = d * 0.62f; val x0 = r - w / 2; val dx = w / 5
-                val y = floatArrayOf(-0.1f, 0.1f, -0.32f, 0.32f, -0.1f, 0.1f)
-                val path = android.graphics.Path()
-                for (i in y.indices) {
-                    val px = x0 + dx * i; val py = r + y[i] * d * 0.5f
-                    if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-                }
-                c.drawPath(path, p)
-            }
-            else -> { // panah ciut (berbalik saat ciut)
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = d * 0.11f
-                p.strokeCap = Paint.Cap.ROUND
-                p.strokeJoin = Paint.Join.ROUND
-                val s = d * 0.2f
-                val path = android.graphics.Path()
-                if (!flip) {
-                    path.moveTo(r + s, r - s * 1.4f); path.lineTo(r - s, r); path.lineTo(r + s, r + s * 1.4f)
-                } else {
-                    path.moveTo(r - s, r - s * 1.4f); path.lineTo(r + s, r); path.lineTo(r - s, r + s * 1.4f)
-                }
-                c.drawPath(path, p)
-            }
-        }
-    }
-}
 
 /** Logika posisi bar: fraksi 0..1 dari lebar layar, murni (bisa diuji tanpa HP). */
 object BarPos {
@@ -151,29 +93,9 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         return if (id > 0) ctx.resources.getDimensionPixelSize(id) else dp(24)
     }
 
-    private val recBtn = BarButton(ctx).apply { kind = 0 }
-    private val logBtn = BarButton(ctx).apply { kind = 1 }
-    private val minBtn = BarButton(ctx).apply { kind = 2 }
-    private val statsTv = TextView(ctx).apply {
-        typeface = Typeface.MONOSPACE
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-        setTextColor(Color.WHITE)
-        setSingleLine(true)
-    }
-    private val bar = LinearLayout(ctx).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        val bg = GradientDrawable()
-        bg.cornerRadius = dp(20).toFloat()
-        bg.setColor(Color.argb((255 * 0.82f).toInt(), 0x0A, 0x0C, 0x10))
-        background = bg
-        val m = dp(3)
-        setPadding(dp(4), m, dp(8), m)
-        addView(recBtn)
-        addView(logBtn, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
-        addView(statsTv, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
-        addView(minBtn, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
-    }
+    private val bar = BarView(ctx)
+    private val dot = bar.dot
+    private val statsTv = bar.text
     private val barLp = WindowManager.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, flags, PixelFormat.TRANSLUCENT
@@ -195,44 +117,40 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
 
     private fun thKey(): String { val s = screen(); return "thread" + (if (s[0] > s[1]) "L" else "P") }
 
+    private var longPressed = false
+
     init {
         min = Prefs.barMin
         placeBar()
-        // geser: tahan badan angka (tombol punya klik sendiri, tidak memicu geser)
-        var sx = 0; var tx = 0f; var moved = false
-        statsTv.setOnTouchListener { _, e ->
+        // Geser bebas (dua sumbu). Tap = ciut/buka, tahan = sembunyikan semua.
+        var sx = 0; var sy = 0; var tx = 0f; var ty = 0f; var moved = false
+        val longRun = Runnable { if (!moved) { longPressed = true; onHide() } }
+        bar.setOnTouchListener { _, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    sx = barLp.x; tx = e.rawX; moved = false; true
+                    sx = barLp.x; sy = barLp.y; tx = e.rawX; ty = e.rawY
+                    moved = false; longPressed = false
+                    handler.postDelayed(longRun, 600); true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = (e.rawX - tx).toInt()
-                    if (!moved && abs(dx) > slop) moved = true
-                    if (moved) { moveBar(sx + dx); }
+                    val dx = (e.rawX - tx).toInt(); val dy = (e.rawY - ty).toInt()
+                    if (!moved && (abs(dx) > slop || abs(dy) > slop)) {
+                        moved = true; handler.removeCallbacks(longRun)
+                    }
+                    if (moved) { moveBar(sx + dx, sy + dy) }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (moved) saveBar()
+                    handler.removeCallbacks(longRun)
+                    if (moved) saveBar() else if (!longPressed) toggleMin()
                     true
                 }
-                MotionEvent.ACTION_CANCEL -> true
+                MotionEvent.ACTION_CANCEL -> { handler.removeCallbacks(longRun); true }
                 else -> false
             }
         }
-        recBtn.setOnClickListener {
+        dot.setOnClickListener {
             Monitor.toggleRecord()
-            lastSnap?.let { render(it, Monitor.recording.value) }
-        }
-        logBtn.setOnClickListener {
-            val (started, name) = CsvLog.toggle(ctx)
-            logOn = started
-            logBtn.on = started; logBtn.invalidate()
-            Toast.makeText(ctx, if (started) "FPS log: $name" else "FPS log berhenti: $name",
-                Toast.LENGTH_SHORT).show()
-        }
-        minBtn.setOnClickListener {
-            min = !min
-            Prefs.barMin = min
             lastSnap?.let { render(it, Monitor.recording.value) }
         }
         // panel thread lama: teks + geser bebas seperti dulu
@@ -250,20 +168,38 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     private fun placeBar() {
         val s = screen()
         barLp.x = BarPos.toPx(Prefs.barF(posKey(), 0.5f), barWidth(), s[0])
-        barLp.y = statusH() + dp(4)
+        barLp.y = BarPos.toPx(Prefs.barF(posKey() + "Y", -1f), bar.measuredHeight, s[1])
+        if (Prefs.barF(posKey() + "Y", -1f) < 0f) barLp.y = statusH() + dp(4)
     }
 
-    private fun moveBar(x: Int) {
+    private fun moveBar(x: Int, y: Int) {
+        val s = screen()
         val w = barWidth()
-        barLp.x = BarPos.toPx(BarPos.toFrac(x, w, screen()[0]), w, screen()[0])
+        barLp.x = BarPos.toPx(BarPos.toFrac(x, w, s[0]), w, s[0])
+        barLp.y = BarPos.toPx(BarPos.toFrac(y, bar.measuredHeight, s[1]), bar.measuredHeight, s[1])
         try { wm.updateViewLayout(bar, barLp) } catch (_: Exception) {}
     }
 
     private fun saveBar() {
-        Prefs.setBarF(posKey(), BarPos.toFrac(barLp.x, barWidth(), screen()[0]))
+        val s = screen()
+        Prefs.setBarF(posKey(), BarPos.toFrac(barLp.x, barWidth(), s[0]))
+        Prefs.setBarF(posKey() + "Y", BarPos.toFrac(barLp.y, bar.measuredHeight, s[1]))
     }
 
+    private fun toggleMin() {
+        min = !min
+        Prefs.barMin = min
+        lastSnap?.let { render(it, Monitor.recording.value) }
+    }
+
+    /** Panel thread juga jadi tempat log CSV: tekan lama 1.2 detik = mulai/stop. */
     private fun attachThr() {
+        thrTv.setOnLongClickListener {
+            val (started, name) = CsvLog.toggle(ctx)
+            logOn = started
+            Toast.makeText(ctx, if (started) "FPS log: $name" else "FPS log berhenti: $name", Toast.LENGTH_SHORT).show()
+            true
+        }
         var sx = 0; var sy = 0; var tx = 0f; var ty = 0f; var moved = false
         val longRun = Runnable { onHide() }
         thrTv.setOnTouchListener { _, e ->
@@ -397,8 +333,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     private fun render(s: Snapshot, rec: RecState?) {
         lastSnap = s
         val recording = rec != null
-        recBtn.on = recording; recBtn.invalidate()
-        minBtn.flip = min; minBtn.invalidate()
+        bar.setRecording(recording)
         statsTv.visibility = if (min) View.GONE else View.VISIBLE
         setText(statsTv, statsText(s))
         placeBarKeepX()

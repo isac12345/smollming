@@ -61,6 +61,9 @@ object Prefs {
     fun barF(k: String, d: Float) = sp.getFloat("bf_$k", d)
     fun setBarF(k: String, f: Float) { sp.edit().putFloat("bf_$k", f.coerceIn(0f, 1f)).apply() }
     var barMin by Pref("bar_min", false)   // bar dalam keadaan ciut atau tidak
+    var barVertical by Pref("bar_vert", false)
+    var barColor by Pref("bar_color", 0)
+    var barItem by Pref("bar_item", 0)
 }
 
 /** Values the Compose UI reacts to. */
