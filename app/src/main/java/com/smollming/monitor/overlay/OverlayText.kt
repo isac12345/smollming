@@ -26,3 +26,12 @@ fun loadPanelText(ctx: Context, s: Snapshot, withFps: Boolean = true): String {
     if (Prefs.showTemp) l.add(ctx.getString(R.string.ov_temp) + " " + f0(s.socTempC ?: s.battTempC) + "\u00B0C")
     return if (l.isEmpty()) "--" else l.joinToString("\n")
 }
+
+/** Busiest threads of the app in front. */
+fun threadPanelText(ctx: Context, s: Snapshot): String {
+    val sb = StringBuilder(ctx.getString(R.string.ov_threads)).append(DOT).append(s.fgLabel ?: "--")
+    if (s.threads.isEmpty()) sb.append("\n--")
+    val core = ctx.getString(R.string.ov_core)
+    for (t in s.threads) sb.append('\n').append("%-14s %3.0f%%  %s %d".format(t.name.take(14), t.cpuPct, core, t.core))
+    return sb.toString()
+}
