@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
@@ -27,6 +26,7 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.smollming.monitor.core.Prefs
 import com.smollming.monitor.data.CsvLog
 import com.smollming.monitor.data.GpuResult
 import com.smollming.monitor.data.Monitor
@@ -34,7 +34,6 @@ import com.smollming.monitor.data.RecState
 import com.smollming.monitor.data.Snapshot
 import kotlin.math.abs
 
-private const val BAR_BG = "#0A0C10" // alpha 82% dipakai saat membuat drawable
 private const val BTN_RED = "#C0405A"
 private const val BTN_DARK = "#2C2F36"
 
@@ -190,14 +189,14 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, flags, PixelFormat.TRANSLUCENT
     ).apply {
         gravity = Gravity.TOP or Gravity.START
-        x = com.smollming.monitor.core.Prefs.posX(thKey(), dp(8))
-        y = com.smollming.monitor.core.Prefs.posY(thKey(), dp(300))
+        x = Prefs.posX(thKey(), dp(8))
+        y = Prefs.posY(thKey(), dp(300))
     }
 
     private fun thKey(): String { val s = screen(); return "thread" + (if (s[0] > s[1]) "L" else "P") }
 
     init {
-        min = com.smollming.monitor.core.Prefs.barMin
+        min = Prefs.barMin
         placeBar()
         // geser: tahan badan angka (tombol punya klik sendiri, tidak memicu geser)
         var sx = 0; var tx = 0f; var moved = false
@@ -233,7 +232,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         }
         minBtn.setOnClickListener {
             min = !min
-            com.smollming.monitor.core.Prefs.barMin = min
+            Prefs.barMin = min
             lastSnap?.let { render(it, Monitor.recording.value) }
         }
         // panel thread lama: teks + geser bebas seperti dulu
@@ -245,7 +244,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         bar.measure(View.MeasureSpec.makeMeasureSpec(s[0], View.MeasureSpec.AT_MOST),
             View.MeasureSpec.makeMeasureSpec(s[1], View.MeasureSpec.AT_MOST))
         val w = bar.measuredWidth
-        barLp.x = BarPos.toPx(com.smollming.monitor.core.Prefs.barF(posKey(), 0.5f), w, s[0])
+        barLp.x = BarPos.toPx(Prefs.barF(posKey(), 0.5f), w, s[0])
         barLp.y = statusH() + dp(4)
     }
 
@@ -260,7 +259,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         val s = screen()
         bar.measure(View.MeasureSpec.makeMeasureSpec(s[0], View.MeasureSpec.AT_MOST),
             View.MeasureSpec.makeMeasureSpec(s[1], View.MeasureSpec.AT_MOST))
-        com.smollming.monitor.core.Prefs.setBarF(posKey(), BarPos.toFrac(barLp.x, bar.measuredWidth, s[0]))
+        Prefs.setBarF(posKey(), BarPos.toFrac(barLp.x, bar.measuredWidth, s[0]))
     }
 
     private fun attachThr() {
@@ -283,7 +282,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
                 }
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(longRun)
-                    if (moved) com.smollming.monitor.core.Prefs.setPos(thKey(), thrLp.x, thrLp.y)
+                    if (moved) Prefs.setPos(thKey(), thrLp.x, thrLp.y)
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> { handler.removeCallbacks(longRun); true }
@@ -294,13 +293,13 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
 
     private fun styleThr() {
         thrTv.setTextColor(Color.WHITE)
-        thrTv.textSize = com.smollming.monitor.core.Prefs.ovTextSize.toFloat()
+        thrTv.textSize = Prefs.ovTextSize.toFloat()
         thrTv.typeface = Typeface.MONOSPACE
         thrTv.setHorizontallyScrolling(true)
         thrTv.setPadding(dp(10), dp(6), dp(10), dp(6))
         thrTv.background = GradientDrawable().apply {
             cornerRadius = dp(12).toFloat()
-            setColor(Color.argb(com.smollming.monitor.core.Prefs.ovOpacity * 255 / 100, 10, 14, 20))
+            setColor(Color.argb(Prefs.ovOpacity * 255 / 100, 10, 14, 20))
         }
     }
 
@@ -406,13 +405,10 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
 
     /** Samakan posisi X dengan fraksi tersimpan tanpa menggeser saat teks berubah lebar. */
     private fun placeBarKeepX() {
-        val sc = screen()
-        bar.measure(View.MeasureSpec.makeMeasureSpec(sc[0], View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(sc[1], View.MeasureSpec.AT_MOST))
-        // kunci tengah seperti preview: bar tidak loncat saat teks berubah
-        val cx = barLp.x + bar.measuredWidth / 2
-        val frac = BarPos.toFrac(cx, bar.measuredWidth, sc[0])
-        barLp.x = BarPos.toPx(frac, bar.measuredWidth, sc[0])
+        val w = barWidth()
+        // kunci titik tengah: bar tidak loncat saat teks berubah lebar atau saat ciut
+        val cx = barLp.x + w / 2
+        barLp.x = BarPos.toPx(BarPos.toFrac(cx, w, screen()[0]), w, screen()[0])
         if (mainOn) { try { wm.updateViewLayout(bar, barLp) } catch (_: Exception) {} }
     }
 }
