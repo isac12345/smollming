@@ -38,6 +38,7 @@ object Prefs {
     var intervalMs by Pref("interval", 2000)
     var ovPanel by Pref("ov_panel", false)          // the single floating panel (FPS / info / record)
     var ovThread by Pref("ov_thread", false)
+    var ovStyle by Pref("ov_style", "list")          // list | bar | grid | ring | spark | mini
     var showFps by Pref("sh_fps", true)
     var showCpu by Pref("sh_cpu", true)
     var showGpu by Pref("sh_gpu", true)

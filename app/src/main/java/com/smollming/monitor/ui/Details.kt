@@ -51,7 +51,7 @@ fun DetailPage(title: String, onBack: () -> Unit, content: @Composable ColumnSco
     }
 }
 
-private fun mb(b: Long?): String = if (b == null) "--" else "%.0f MB".format(b / 1048576.0)
+private fun mb(b: Long?): String = if (b == null) "N/A" else "%.0f MB".format(b / 1048576.0)
 
 @Composable
 private fun Note(t: String) { Text(t, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp)) }
@@ -78,11 +78,11 @@ fun MemoryDetail(s: Snapshot, onBack: () -> Unit) {
     DetailPage(stringResource(R.string.home_memory), onBack) {
         KV(stringResource(R.string.mem_used), "%.1f GB".format(s.ramUsedMb / 1024f))
         KV(stringResource(R.string.mem_avail), "%.1f GB".format((s.ramTotalMb - s.ramUsedMb) / 1024f))
-        KV(stringResource(R.string.mem_cache), m?.info?.firstOrNull { it.first == "Cached" }?.second ?: "--")
+        KV(stringResource(R.string.mem_cache), m?.info?.firstOrNull { it.first == "Cached" }?.second ?: "N/A")
         KV(stringResource(R.string.home_swap), "%.1f / %.1f GB".format(s.swapUsedMb / 1024f, s.swapTotalMb / 1024f))
         if (m?.zramSize != null) {
-            KV(stringResource(R.string.mem_algo), m.algo ?: "--")
-            val ratio = if (m.orig != null && m.compr != null && m.compr > 0) "%.1fx".format(m.orig.toDouble() / m.compr) else "--"
+            KV(stringResource(R.string.mem_algo), m.algo ?: "N/A")
+            val ratio = if (m.orig != null && m.compr != null && m.compr > 0) "%.1fx".format(m.orig.toDouble() / m.compr) else "N/A"
             KV(stringResource(R.string.mem_ratio), ratio)
         }
         TextButton(onClick = { more = !more }) { Text(stringResource(if (more) R.string.more_hide else R.string.more_show)) }
@@ -136,7 +136,7 @@ fun CpuDetail(s: Snapshot, onBack: () -> Unit) {
         s.clusters.forEach { c ->
             KV(
                 stringResource(R.string.det_cores, c.cores),
-                (c.loadPct?.let { "%.0f%%".format(it) } ?: "--") + (c.freqMhz?.let { " \u00B7 $it MHz" } ?: "")
+                (c.loadPct?.let { "%.0f%%".format(it) } ?: "N/A") + (c.freqMhz?.let { " \u00B7 $it MHz" } ?: "")
             )
         }
         if (s.cpuEstimated) Note(stringResource(R.string.home_cpu_est))
@@ -164,13 +164,14 @@ fun CpuDetail(s: Snapshot, onBack: () -> Unit) {
 fun GpuDetail(s: Snapshot, onBack: () -> Unit) {
     var tech by remember { mutableStateOf(false) }
     DetailPage(stringResource(R.string.home_gpu), onBack) {
-        KV(stringResource(R.string.gpu_speed), s.gpuMhz?.let { "$it MHz" } ?: "--")
-        KV(stringResource(R.string.gpu_load), s.gpuPct?.let { "%.0f%%".format(it) } ?: stringResource(R.string.home_gpu_na))
+        KV(stringResource(R.string.gpu_speed), s.gpuMhz?.let { "$it MHz" } ?: "N/A")
+        KV(stringResource(R.string.gpu_load), s.gpuPct?.let { (if (s.gpuEstimated) "~" else "") + "%.0f%%".format(it) } ?: stringResource(R.string.home_gpu_na))
+        if (s.gpuEstimated) TSub(stringResource(R.string.gpu_est_note))
         TechToggle(tech) { tech = !tech }
         AnimatedVisibility(tech) {
             Column {
                 val mn = s.gpuMinMhz; val mx = s.gpuMaxMhz
-                KV(stringResource(R.string.det_min_max), if (mn != null && mx != null) "$mn / $mx MHz" else "--")
+                KV(stringResource(R.string.det_min_max), if (mn != null && mx != null) "$mn / $mx MHz" else "N/A")
             }
         }
     }
@@ -179,10 +180,10 @@ fun GpuDetail(s: Snapshot, onBack: () -> Unit) {
 @Composable
 fun BatteryDetail(s: Snapshot, onBack: () -> Unit) {
     DetailPage(stringResource(R.string.home_battery), onBack) {
-        KV(stringResource(R.string.home_power), s.powerW?.let { "%.1f W".format(it) } ?: "--")
+        KV(stringResource(R.string.home_power), s.powerW?.let { "%.1f W".format(it) } ?: "N/A")
         KV(stringResource(R.string.bat_status), stringResource(if (s.charging) R.string.home_charging else R.string.home_discharging))
         KV(stringResource(R.string.home_level), "${s.battPct}%")
-        KV(stringResource(R.string.home_batt_temp), s.battTempC?.let { "%.1f \u00B0C".format(it) } ?: "--")
+        KV(stringResource(R.string.home_batt_temp), s.battTempC?.let { "%.1f \u00B0C".format(it) } ?: "N/A")
         s.socTempC?.let { KV(stringResource(R.string.home_soc_temp), "%.0f \u00B0C".format(it)) }
     }
 }
@@ -195,7 +196,7 @@ fun GameDetail(last: LastApp?, engine: EngineStatus?, onBack: () -> Unit) {
         if (last == null) {
             Text(stringResource(R.string.home_last_hint), color = muted)
         } else {
-            KV(stringResource(R.string.game_fps), last.fps?.let { "%.0f".format(it) } ?: "--")
+            KV(stringResource(R.string.game_fps), last.fps?.let { "%.0f".format(it) } ?: "N/A")
         }
         SectionLabel(stringResource(R.string.game_booster))
         if (engine == null) {

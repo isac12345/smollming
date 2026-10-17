@@ -223,4 +223,27 @@
     <string name="notif_show">Tampilkan</string>
     <string name="st_keep">Jaga tetap jalan</string>
     <string name="st_keep_desc">Supaya panel melayang tidak dimatikan sistem</string>
+    <string name="fl_style">Gaya panel</string>
+    <string name="fl_preview">Pratinjau di atas game</string>
+    <string name="fl_panel_off">Panel mati</string>
+    <string name="fl_view_fps">FPS</string>
+    <string name="fl_view_info">Info</string>
+    <string name="fl_view_rec">Rekam</string>
+    <string name="st_list">Daftar</string>
+    <string name="st_bar">Bar</string>
+    <string name="st_grid">Kartu</string>
+    <string name="st_ring">Cincin</string>
+    <string name="st_spark">Grafik</string>
+    <string name="st_mini">Mini</string>
+    <string name="rec_sum_count">Rekaman</string>
+    <string name="rec_sum_top">Tertinggi</string>
+    <string name="rec_all">Semua</string>
+    <string name="rec_stable">Stabil</string>
+    <string name="rec_unstable">Ada patah</string>
+    <string name="rec_touch">Sentuh grafik untuk lihat nilai</string>
+    <string name="rec_moments">Momen patah-patah</string>
+    <string name="rec_avg_label">FPS rata-rata</string>
+    <string name="rec_stutters_n">%1$d patah-patah</string>
+    <string name="na">N/A</string>
+    <string name="gpu_est_note">Perkiraan dari kecepatan GPU. HP ini tidak punya file beban GPU.</string>
 </resources>

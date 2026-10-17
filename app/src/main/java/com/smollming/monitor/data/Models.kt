@@ -17,6 +17,7 @@ data class Snapshot(
     val swapTotalMb: Int = 0,
     val gpuPct: Float? = null,
     val gpuMhz: Int? = null,
+    val gpuEstimated: Boolean = false,
     val powerW: Float? = null,
     val charging: Boolean = false,
     val battPct: Int = 0,

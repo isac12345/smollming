@@ -44,6 +44,7 @@ object Monitor {
     private var recLabel = ""
     private var recStart = 0L
     private var recIv = 1000
+    private var recLastFps = -1f
 
     /** Sampling pauses while the screen is off. */
     fun setScreen(on: Boolean) { screenOn = on }
@@ -111,8 +112,17 @@ object Monitor {
         val fg = s.fgPackage
         if (fg != null && fg != recPkg) { finish(); return }   // the app in front changed
         val t = (SystemClock.elapsedRealtime() - recStart) / 1000f
+        // Never write a made-up zero: reuse the last real FPS, and wait for the first real one before saving.
+        val f = s.fps
+        if (f != null && f.isFinite()) recLastFps = f
+        if (recLastFps < 0f) {
+            val lim0 = Prefs.recordSec
+            if (lim0 > 0 && t >= lim0) finish()
+            return
+        }
+        val fpsNow = recLastFps
         recSamples.add(Sample(
-            t, s.fps ?: 0f, s.frameMs ?: 0f, s.jank ?: 0, s.cpuPct ?: 0f,
+            t, fpsNow, s.frameMs ?: (if (fpsNow > 0f) 1000f / fpsNow else 0f), s.jank ?: 0, s.cpuPct ?: 0f,
             s.clusters.maxOfOrNull { it.freqMhz ?: 0 } ?: 0, s.gpuPct ?: 0f, s.gpuMhz ?: 0,
             s.powerW ?: 0f, s.battPct, s.socTempC ?: s.battTempC ?: 0f
         ))
@@ -128,7 +138,7 @@ object Monitor {
         if (Access.level == Level.BASIC) { events.tryEmit(Event.NO_ACCESS); return }
         val fg = snapshot.value.fgPackage
         if (fg == null || fg == app.packageName) { events.tryEmit(Event.NO_TARGET); return }
-        recSamples.clear()
+        recSamples.clear(); recLastFps = -1f
         recPkg = fg; recLabel = appLabel(app, fg); recIv = Prefs.intervalMs
         recStart = SystemClock.elapsedRealtime()
         recording.value = RecState(fg, recLabel, recStart, 0)

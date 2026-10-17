@@ -65,7 +65,7 @@ object DeviceInfo {
             R.string.dev_cores to Runtime.getRuntime().availableProcessors().toString(),
             R.string.dev_ram to "%.1f GB".format(mo.totalMem / 1073741824.0),
             R.string.dev_refresh to "%.0f Hz".format(hz),
-            R.string.dev_kernel to (System.getProperty("os.version") ?: "--")
+            R.string.dev_kernel to (System.getProperty("os.version") ?: "N/A")
         )
     }
 

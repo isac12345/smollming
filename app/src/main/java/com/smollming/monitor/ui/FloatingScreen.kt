@@ -11,6 +11,22 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -51,7 +67,10 @@ import com.smollming.monitor.core.Prefs
 import com.smollming.monitor.data.Monitor
 import com.smollming.monitor.data.Needs
 import com.smollming.monitor.overlay.MonitorService
-import com.smollming.monitor.overlay.loadPanelText
+import com.smollming.monitor.overlay.PRow
+import com.smollming.monitor.overlay.PanelView
+import com.smollming.monitor.overlay.fpsText
+import com.smollming.monitor.overlay.panelRows
 
 fun openOverlaySettings(ctx: Context) {
     val i = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))
@@ -88,6 +107,16 @@ private fun PermRow(label: String, ok: Boolean, onGrant: () -> Unit) {
     }
 }
 
+private val STYLES = listOf(
+    "list" to R.string.st_list, "bar" to R.string.st_bar, "grid" to R.string.st_grid,
+    "ring" to R.string.st_ring, "spark" to R.string.st_spark, "mini" to R.string.st_mini
+)
+private val DEMO_FPS = floatArrayOf(60f, 62f, 59f, 61f, 60f, 58f, 60f, 61f, 57f, 60f, 59f, 60f, 61f, 60f, 52f, 58f, 60f, 61f, 60f, 60f)
+private val DEMO_ROWS = listOf(
+    PRow("cpu", "CPU", "34% \u00B7 2000 MHz", "34%", 34f), PRow("gpu", "GPU", "28% \u00B7 680 MHz", "28%", 28f),
+    PRow("ram", "Memory", "5.8 GB", "5.8", 72f), PRow("pwr", "Power", "4.2 W", "4.2W", 52f), PRow("tmp", "Temp", "36 \u00B0C", "36\u00B0", 40f)
+)
+
 @Composable
 fun FloatingScreen() {
     val ctx = LocalContext.current
@@ -95,10 +124,17 @@ fun FloatingScreen() {
     val snap by Monitor.snapshot.collectAsStateWithLifecycle()
     var panel by remember { mutableStateOf(Prefs.ovPanel) }
     var thr by remember { mutableStateOf(Prefs.ovThread) }
+    var style by remember { mutableStateOf(Prefs.ovStyle) }
     var opacity by remember { mutableFloatStateOf(Prefs.ovOpacity.toFloat()) }
-    var size by remember { mutableFloatStateOf(Prefs.ovTextSize.toFloat()) }
+    var txtSize by remember { mutableFloatStateOf(Prefs.ovTextSize.toFloat()) }
     var len by remember { mutableStateOf(Prefs.recordSec.toString()) }
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var view by rememberSaveable { mutableStateOf("info") }
+    var tick by remember { mutableIntStateOf(0) }
+    val cs = MaterialTheme.colorScheme
+    val muted = cs.onSurfaceVariant
+    val density = LocalDensity.current.density
+    val screenDp = LocalConfiguration.current.screenWidthDp
+    val fontScale = ctx.resources.configuration.fontScale.coerceAtLeast(0.5f)
 
     DisposableEffect(Unit) {
         Monitor.need("float", Needs())
@@ -116,14 +152,71 @@ fun FloatingScreen() {
         MonitorService.sync(ctx)
     }
 
+    // The preview shows the live numbers of this phone; demo numbers only fill in what is not readable yet.
+    val rows = remember(snap, tick) { panelRows(ctx, snap).ifEmpty { DEMO_ROWS } }
+    val fps = fpsText(snap) ?: "60"
+    val recLabel = stringResource(R.string.ov_rec_btn)
+    val mode = when (view) { "fps" -> 0; "rec" -> 2; else -> 1 }
+    val recText = "\u25A0 00:12 \u00B7 $fps FPS"
+    val demoMaxPx = ((screenDp - 36 - 24) * density).toInt()
+    val thumbMaxPx = (92 * density).toInt()
+    val stage = Brush.linearGradient(listOf(Color(0xFF1C2740), Color(0xFF0A0D12)))
+
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp)) {
         Text(stringResource(R.string.tab_floating), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
         Gap(10)
-        Text(
-            loadPanelText(ctx, snap, withFps = false),
-            color = Color.White, fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 17.sp,
-            modifier = Modifier.background(Color(0xCC0A0E14), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp)
-        )
+        Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(20.dp)).background(stage)) {
+            Canvas(Modifier.matchParentSize()) {
+                val ring = Stroke(2.dp.toPx())
+                val c = Color(0x2EFFFFFF)
+                drawCircle(c, 32.dp.toPx(), Offset(54.dp.toPx(), size.height - 56.dp.toPx()), style = ring)
+                drawCircle(c, 18.dp.toPx(), Offset(size.width - 40.dp.toPx(), size.height - 44.dp.toPx()), style = ring)
+                drawCircle(c, 13.dp.toPx(), Offset(size.width - 92.dp.toPx(), size.height - 34.dp.toPx()), style = ring)
+                drawCircle(c, 13.dp.toPx(), Offset(size.width - 66.dp.toPx(), size.height - 78.dp.toPx()), style = ring)
+            }
+            if (panel) {
+                AndroidView(
+                    modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
+                    factory = { PanelView(it) },
+                    update = { v ->
+                        v.sizeSp = txtSize; v.opacity = opacity.toInt(); v.maxWidthPx = demoMaxPx; v.recLabel = recLabel
+                        v.set(style, mode, fps, rows, recText, DEMO_FPS)
+                    }
+                )
+            } else {
+                Text(stringResource(R.string.fl_panel_off), color = Color(0x99FFFFFF), modifier = Modifier.align(Alignment.Center))
+            }
+            Text(stringResource(R.string.fl_preview), fontSize = 11.sp, color = Color(0x66FFFFFF),
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 6.dp))
+        }
+        Gap(10)
+        Segmented(
+            listOf("fps" to stringResource(R.string.fl_view_fps), "info" to stringResource(R.string.fl_view_info), "rec" to stringResource(R.string.fl_view_rec)),
+            view
+        ) { view = it }
+        SectionLabel(stringResource(R.string.fl_style))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            STYLES.forEach { (k, res) ->
+                val on = k == style
+                val shape = RoundedCornerShape(16.dp)
+                Column(
+                    Modifier.clip(shape).border(2.dp, if (on) cs.primary else Color.Transparent, shape)
+                        .clickable { style = k; Prefs.ovStyle = k; MonitorService.sync(ctx) }.padding(4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(Modifier.size(width = 112.dp, height = 108.dp).clip(RoundedCornerShape(12.dp)).background(stage).padding(10.dp)) {
+                        AndroidView(
+                            factory = { PanelView(it) },
+                            update = { v ->
+                                v.sizeSp = 6f / fontScale; v.opacity = 85; v.maxWidthPx = thumbMaxPx; v.recLabel = recLabel
+                                v.set(k, 1, fps, rows, "", DEMO_FPS)
+                            }
+                        )
+                    }
+                    Text(stringResource(res), fontSize = 12.sp, color = if (on) cs.onSurface else muted, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
         Gap(6)
         Text(stringResource(R.string.fl_how2), fontSize = 12.sp, color = muted)
         Gap(8)
@@ -135,18 +228,17 @@ fun FloatingScreen() {
             change(on) { thr = on; Prefs.ovThread = on }
         }
         if (acc.level == Level.BASIC) {
-            Text(stringResource(R.string.fl_need_access), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(bottom = 6.dp))
+            Text(stringResource(R.string.fl_need_access), fontSize = 12.sp, color = cs.primary, modifier = Modifier.padding(bottom = 6.dp))
         }
         SettingRow(stringResource(R.string.fl_fields), "") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FieldChip(stringResource(R.string.f_cpu), Prefs.showCpu) { Prefs.showCpu = it }
-                FieldChip(stringResource(R.string.f_gpu), Prefs.showGpu) { Prefs.showGpu = it }
-                FieldChip(stringResource(R.string.f_ram), Prefs.showRam) { Prefs.showRam = it }
+                FieldChip(stringResource(R.string.f_cpu), Prefs.showCpu) { Prefs.showCpu = it; tick++ }
+                FieldChip(stringResource(R.string.f_gpu), Prefs.showGpu) { Prefs.showGpu = it; tick++ }
+                FieldChip(stringResource(R.string.f_ram), Prefs.showRam) { Prefs.showRam = it; tick++ }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FieldChip(stringResource(R.string.f_power), Prefs.showPower) { Prefs.showPower = it }
-                FieldChip(stringResource(R.string.f_temp), Prefs.showTemp) { Prefs.showTemp = it }
+                FieldChip(stringResource(R.string.f_power), Prefs.showPower) { Prefs.showPower = it; tick++ }
+                FieldChip(stringResource(R.string.f_temp), Prefs.showTemp) { Prefs.showTemp = it; tick++ }
             }
         }
         SettingRow(stringResource(R.string.fl_look), "") {
@@ -158,8 +250,8 @@ fun FloatingScreen() {
             )
             Text(stringResource(R.string.fl_size), fontSize = 12.sp, color = muted)
             Slider(
-                value = size, onValueChange = { size = it },
-                onValueChangeFinished = { Prefs.ovTextSize = size.toInt(); MonitorService.sync(ctx) },
+                value = txtSize, onValueChange = { txtSize = it },
+                onValueChangeFinished = { Prefs.ovTextSize = txtSize.toInt(); MonitorService.sync(ctx) },
                 valueRange = 9f..16f
             )
         }

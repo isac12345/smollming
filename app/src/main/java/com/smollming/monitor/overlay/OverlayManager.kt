@@ -16,7 +16,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.LinearLayout
 import android.widget.TextView
 import com.smollming.monitor.R
 import com.smollming.monitor.core.Prefs
@@ -24,6 +23,7 @@ import com.smollming.monitor.data.Monitor
 import com.smollming.monitor.data.RecState
 import com.smollming.monitor.data.Snapshot
 import kotlin.math.abs
+import java.util.Locale
 
 private enum class Mode { FPS, INFO }
 
@@ -49,7 +49,6 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     private var mode = Mode.FPS
     private var lastSnap: Snapshot? = null
     private var lastRec: RecState? = null
-    private var pillRed: Boolean? = null
     private var mainOn = false
     private var thrOn = false
 
@@ -67,7 +66,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     private fun clampLp(v: View, lp: WindowManager.LayoutParams) {
         val s = screen()
         val w = if (lp.width > 0) lp.width else if (v.width > 0) v.width else dp(150)
-        val h = if (v.height > 0) v.height else dp(60)
+        val h = if (lp.height > 0) lp.height else if (v.height > 0) v.height else dp(60)
         lp.x = lp.x.coerceIn(0, maxOf(0, s[0] - w))
         lp.y = lp.y.coerceIn(0, maxOf(0, s[1] - h))
     }
@@ -82,21 +81,16 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         x = x.coerceIn(0, maxOf(0, s[0] - dp(150))); y = y.coerceIn(0, maxOf(0, s[1] - dp(80)))
     }
 
-    private val infoTv = TextView(ctx)
-    private val recTv = TextView(ctx)
-    private val pillTv = TextView(ctx)
-    private val root = LinearLayout(ctx).apply {
-        orientation = LinearLayout.VERTICAL
-        addView(infoTv)
-        addView(recTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
-        addView(pillTv)
-    }
+    // The main panel is one self-drawing view (see PanelView), the thread panel is a plain TextView.
+    private val panel = PanelView(ctx)
+    private val hist = FloatArray(HIST)
+    private var histN = 0
     private val mainLp = params("panel", dp(8), dp(90))
     private val thrTv = TextView(ctx)
     private val thrLp = params("thread", dp(8), dp(300))
 
     init {
-        attachTouch(root, mainLp, "panel") { e -> onMainTap(e) }
+        attachTouch(panel, mainLp, "panel") { e -> onMainTap(e) }
         attachTouch(thrTv, thrLp, "thread") { }
     }
 
@@ -130,14 +124,14 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         }
     }
 
-    private fun style(tv: TextView, pill: Boolean, red: Boolean) {
+    private fun style(tv: TextView) {
         tv.setTextColor(Color.WHITE)
         tv.textSize = Prefs.ovTextSize.toFloat()
         tv.typeface = Typeface.MONOSPACE
         tv.setHorizontallyScrolling(true)   // never wrap a line, whatever width the system gives
         tv.setPadding(dp(10), dp(6), dp(10), dp(6))
-        val bg = if (red) Color.argb(235, 214, 69, 93) else Color.argb(Prefs.ovOpacity * 255 / 100, 10, 14, 20)
-        tv.background = GradientDrawable().apply { cornerRadius = dp(if (pill) 40 else 12).toFloat(); setColor(bg) }
+        val bg = Color.argb(Prefs.ovOpacity * 255 / 100, 10, 14, 20)
+        tv.background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(bg) }
     }
 
     /** Only touch the view when the text really changed, so nothing is re-measured needlessly. */
@@ -156,33 +150,35 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
      * With WRAP_CONTENT, Android narrows a window that sits near the right edge and the text wraps.
      * A fixed width plus keeping the window inside the screen avoids that.
      */
-    private fun fit(v: View, lp: WindowManager.LayoutParams, on: Boolean, width: Int) {
+    private fun fit(v: View, lp: WindowManager.LayoutParams, on: Boolean, width: Int, height: Int = 0) {
         if (!on) return
         val ox = lp.x; val oy = lp.y
         var changed = false
         if (width > 0 && lp.width != width) { lp.width = width; changed = true }
+        if (height > 0 && lp.height != height) { lp.height = height; changed = true }
         clampLp(v, lp)
         if (changed || lp.x != ox || lp.y != oy) { try { wm.updateViewLayout(v, lp) } catch (_: Exception) {} }
     }
 
     private fun applyVisibility() {
         val v = if (hiddenByApp) View.GONE else View.VISIBLE
-        root.visibility = v; thrTv.visibility = v
+        panel.visibility = v; thrTv.visibility = v
     }
 
     /** Add or remove the windows to match the settings and re-apply their look. */
     fun sync() {
         if (Prefs.ovPanel) {
-            style(infoTv, false, false); style(recTv, true, true); style(pillTv, true, false); pillRed = false
+            panel.sizeSp = Prefs.ovTextSize.toFloat(); panel.opacity = Prefs.ovOpacity
+            panel.recLabel = ctx.getString(R.string.ov_rec_btn)
             applyVisibility()
-            if (!mainOn) { try { wm.addView(root, mainLp); mainOn = true } catch (_: Exception) {} }
+            if (!mainOn) { try { wm.addView(panel, mainLp); mainOn = true } catch (_: Exception) {} }
             lastSnap?.let { render(it, lastRec) }
         } else if (mainOn) {
-            try { wm.removeView(root) } catch (_: Exception) {}
+            try { wm.removeView(panel) } catch (_: Exception) {}
             mainOn = false
         }
         if (Prefs.ovThread) {
-            style(thrTv, false, false)
+            style(thrTv)
             applyVisibility()
             if (!thrOn) { try { wm.addView(thrTv, thrLp); thrOn = true } catch (_: Exception) {} }
         } else if (thrOn) {
@@ -192,7 +188,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     }
 
     fun removeAll() {
-        if (mainOn) { try { wm.removeView(root) } catch (_: Exception) {}; mainOn = false }
+        if (mainOn) { try { wm.removeView(panel) } catch (_: Exception) {}; mainOn = false }
         if (thrOn) { try { wm.removeView(thrTv) } catch (_: Exception) {}; thrOn = false }
     }
 
@@ -201,13 +197,13 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
 
     /** Some ROMs drop overlay windows silently. If a window we think is up is not attached, add it again. */
     fun ensureAttached() {
-        val lost = (Prefs.ovPanel && mainOn && !root.isAttachedToWindow) || (Prefs.ovThread && thrOn && !thrTv.isAttachedToWindow)
+        val lost = (Prefs.ovPanel && mainOn && !panel.isAttachedToWindow) || (Prefs.ovThread && thrOn && !thrTv.isAttachedToWindow)
         if (lost) reattach()
     }
 
     /** Called after a rotation: use the position saved for the new orientation, kept inside the screen. */
     fun onRotate() {
-        moveToSaved(root, mainLp, mainOn, "panel", dp(8), dp(90))
+        moveToSaved(panel, mainLp, mainOn, "panel", dp(8), dp(90))
         moveToSaved(thrTv, thrLp, thrOn, "thread", dp(8), dp(300))
     }
 
@@ -228,24 +224,21 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     private fun render(s: Snapshot, rec: RecState?) {
         lastSnap = s; lastRec = rec
         val recording = rec != null
-        val fps = s.fps?.let { "%.0f".format(it) } ?: "--"
+        val fps = fpsText(s)
+        val style = Prefs.ovStyle
         val m = if (recording) 2 else if (mode == Mode.INFO) 1 else 0   // 0 FPS pill, 1 info + button, 2 recording pill
-        infoTv.visibility = if (m == 1) View.VISIBLE else View.GONE
-        recTv.visibility = if (m == 1) View.VISIBLE else View.GONE
-        pillTv.visibility = if (m == 1) View.GONE else View.VISIBLE
-        when (m) {
-            0 -> setText(pillTv, "$fps FPS")
-            1 -> {
-                setText(infoTv, loadPanelText(ctx, s))
-                setText(recTv, "\u25CF " + ctx.getString(R.string.ov_rec_btn))
-            }
-            else -> {
-                val sec = ((SystemClock.elapsedRealtime() - (rec?.startMs ?: 0L)) / 1000).toInt()
-                setText(pillTv, "\u25A0 %02d:%02d \u00B7 %s FPS".format(sec / 60, sec % 60, fps))
-            }
+        val f = s.fps
+        if (f != null && f.isFinite()) {
+            if (histN < HIST) hist[histN++] = f else { System.arraycopy(hist, 1, hist, 0, HIST - 1); hist[HIST - 1] = f }
         }
-        if (pillRed != recording) { pillRed = recording; style(pillTv, true, recording) }
-        fit(root, mainLp, mainOn, maxOf(textWidth(infoTv), textWidth(recTv), textWidth(pillTv)))
+        val rows = if (m == 1) panelRows(ctx, s) else emptyList()
+        val rt = if (m == 2) {
+            val sec = ((SystemClock.elapsedRealtime() - (rec?.startMs ?: 0L)) / 1000).toInt()
+            String.format(Locale.US, "\u25A0 %02d:%02d", sec / 60, sec % 60) + (fps?.let { " \u00B7 $it FPS" } ?: "")
+        } else ""
+        val spark = if (style == "spark" && m != 2) hist.copyOf(histN) else EMPTY
+        panel.set(style, m, fps, rows, rt, spark)
+        fit(panel, mainLp, mainOn, panel.desiredW, panel.desiredH)
     }
 
     private fun onMainTap(e: MotionEvent) {
@@ -254,10 +247,13 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         } else if (mode == Mode.FPS) {
             mode = Mode.INFO
         } else {
-            val onButton = recTv.visibility == View.VISIBLE &&
-                e.x >= recTv.left && e.x <= recTv.right && e.y >= recTv.top && e.y <= recTv.bottom
-            if (onButton) Monitor.toggleRecord() else mode = Mode.FPS
+            if (panel.hitRec(e.x, e.y)) Monitor.toggleRecord() else mode = Mode.FPS
         }
         lastSnap?.let { render(it, Monitor.recording.value) }
+    }
+
+    private companion object {
+        const val HIST = 20
+        val EMPTY = FloatArray(0)
     }
 }

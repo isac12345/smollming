@@ -92,7 +92,7 @@ private fun HomeMain(s: Snapshot, level: Level, last: LastApp?, onOpen: (String)
         }
         Gap(10)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GpuTile(s.gpuPct, s.gpuMhz, Modifier.weight(1f)) { onOpen("gpu") }
+            GpuTile(s.gpuPct, s.gpuMhz, s.gpuEstimated, Modifier.weight(1f)) { onOpen("gpu") }
             BatTile(s.powerW, s.charging, s.battTempC, Modifier.weight(1f)) { onOpen("bat") }
         }
         SectionLabel(stringResource(R.string.home_more))
@@ -119,7 +119,7 @@ private fun LastTile(last: LastApp?, engine: EngineStatus?, onClick: () -> Unit)
                 }
                 if (sub.isNotEmpty()) TSub(sub)
             }
-            if (last != null) TValue(last.fps?.let { "%.0f".format(it) } ?: "--", "FPS")
+            last?.fps?.let { TValue(Math.round(it).toString(), "FPS") }
         }
     }
 }
@@ -138,19 +138,19 @@ private fun MemTile(used: Int, total: Int, swapUsed: Int, modifier: Modifier, on
 private fun CpuTile(pct: Float?, minMhz: Int?, maxMhz: Int?, modifier: Modifier, onClick: () -> Unit) {
     Tile(modifier.heightIn(min = 112.dp), onClick) {
         TLabel(stringResource(R.string.home_cpu))
-        TValue(pct?.let { "%.0f".format(it) } ?: "--", "%")
-        TSub(if (minMhz == null || maxMhz == null) "--" else "$minMhz \u2013 $maxMhz MHz")
+        if (pct != null) TValue(Math.round(pct).toString(), "%") else TValue("N/A")
+        TSub(if (minMhz == null || maxMhz == null) "" else "$minMhz \u2013 $maxMhz MHz")
     }
 }
 
 @Composable
-private fun GpuTile(pct: Float?, mhz: Int?, modifier: Modifier, onClick: () -> Unit) {
+private fun GpuTile(pct: Float?, mhz: Int?, estimated: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Tile(modifier.heightIn(min = 112.dp), onClick) {
         TLabel(stringResource(R.string.home_gpu))
         when {
-            pct != null -> { TValue("%.0f".format(pct), "%"); TSub(mhz?.let { "$it MHz" } ?: "") }
+            pct != null -> { TValue((if (estimated) "~" else "") + Math.round(pct).toString(), "%"); TSub(mhz?.let { "$it MHz" } ?: "") }
             mhz != null -> { TValue("$mhz", "MHz"); TSub(stringResource(R.string.home_gpu_load_na)) }
-            else -> { TValue("--"); TSub(stringResource(R.string.home_gpu_na)) }
+            else -> { TValue("N/A"); TSub(stringResource(R.string.home_gpu_na)) }
         }
     }
 }
@@ -159,7 +159,7 @@ private fun GpuTile(pct: Float?, mhz: Int?, modifier: Modifier, onClick: () -> U
 private fun BatTile(power: Float?, charging: Boolean, temp: Float?, modifier: Modifier, onClick: () -> Unit) {
     Tile(modifier.heightIn(min = 112.dp), onClick) {
         TLabel(stringResource(R.string.home_battery))
-        TValue(power?.let { "%.1f".format(it) } ?: "--", "W")
+        if (power != null) TValue(String.format(java.util.Locale.US, "%.1f", power), "W") else TValue("N/A")
         TSub(
             listOfNotNull(
                 stringResource(if (charging) R.string.home_charging else R.string.home_discharging),

@@ -59,6 +59,10 @@ class Sampler(private val ctx: Context) {
     private var heldFps: FpsRes? = null
     private var heldSeq = 0
     private var heldPkg: String? = null
+    private var gpuLo = 0
+    private var gpuHi = 0
+    private var lastGpuMhz: Int? = null
+    private var gpuMiss = 0
 
     fun sample(n: Needs, tick: Int): Snapshot {
         seq++
@@ -141,18 +145,27 @@ class Sampler(private val ctx: Context) {
         // ---- GPU (nodes were discovered once; load is optional, speed is shown alone when load is missing)
         var gpuPct: Float? = null; var gpuMhz: Int? = null; var busy: Float? = null
         for (l in sec["GPU"].orEmpty()) {
-            val p = l.trim().split(WS)
-            if (p.size < 2) continue
-            val v = p[1].toLongOrNull() ?: continue
-            when (p[0]) {
-                "LOAD" -> if (gpuPct == null && v in 0L..100L) gpuPct = v.toFloat()
-                "FREQ" -> if (gpuMhz == null) gpuMhz = hzToMhz(v)
-                "BUSY" -> { val t = p.getOrNull(2)?.toLongOrNull() ?: 0L; if (t > 0) busy = (v.toFloat() / t * 100f).coerceIn(0f, 100f) }
+            val sp = l.indexOf(' '); if (sp <= 0) continue
+            val rest = l.substring(sp + 1)
+            when (l.substring(0, sp)) {
+                "LOAD" -> if (gpuPct == null) { val v = ints(rest).firstOrNull(); if (v != null && v in 0L..100L) gpuPct = v.toFloat() }
+                "FREQ" -> if (gpuMhz == null) gpuMhz = ints(rest).map { hzToMhz(it) }.firstOrNull { it in 50..3600 }
+                "BUSY" -> { val q = ints(rest); if (q.size >= 2 && q[1] > 0L) busy = (q[0].toFloat() / q[1] * 100f).coerceIn(0f, 100f) }
             }
         }
         if (gpuPct == null) gpuPct = busy
+        // GPU asleep for a moment: keep the last speed for a few ticks instead of flashing empty.
+        val gm0 = gpuMhz
+        if (gm0 != null) { lastGpuMhz = gm0; gpuMiss = 0 }
+        else if (lastGpuMhz != null && ++gpuMiss <= 3) gpuMhz = lastGpuMhz
+        // No load file on this phone: estimate the load from where the speed sits between min and max.
+        var gpuEst = false
+        val gm = gpuMhz
+        if (gpuPct == null && gm != null && gpuHi > gpuLo) {
+            gpuPct = ((gm - gpuLo).toFloat() / (gpuHi - gpuLo) * 100f).coerceIn(0f, 100f); gpuEst = true
+        }
 
-        if (tick % 5 == 0) lastSoc = parseTherm(sec["THERM"].orEmpty())
+        if (tick % 5 == 0) parseTherm(sec["THERM"].orEmpty())?.let { lastSoc = it }
 
         // ---- Battery
         val bi = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -162,7 +175,7 @@ class Sampler(private val ctx: Context) {
         val battTemp = if (bt == null || bt == Int.MIN_VALUE) null else bt / 10f
         val status = bi?.getIntExtra(BatteryManager.EXTRA_STATUS, 0) ?: 0
         val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
-        if (tick % 2 == 0) lastPower = power(bi)
+        if (tick % 2 == 0) power(bi)?.let { lastPower = it }
 
         // ---- Front app (from the shell snapshot), FPS, threads: Shizuku or Root only
         if (wantFg) parseFg(sec["FG"].orEmpty())
@@ -172,8 +185,11 @@ class Sampler(private val ctx: Context) {
         if (priv && pkg != null && pkg != ctx.packageName) {
             if (n.fps) {
                 val r = sampleFps(ses, pkg, nowNs)
-                if (r != null) { heldFps = r; heldSeq = seq; heldPkg = pkg }
-                val use = r ?: heldFps?.takeIf { heldPkg == pkg && seq - heldSeq <= 3 }
+                val good = r != null && r.fps > 0.5f
+                if (r != null && good) { heldFps = r; heldSeq = seq; heldPkg = pkg }
+                // A missing or zero reading right after a good one is almost always a hiccup: keep the last good value a few seconds.
+                val keep = heldFps?.takeIf { heldPkg == pkg && seq - heldSeq <= FPS_HOLD }
+                val use = if (good) r else (keep ?: r)
                 use?.let { fps = it.fps; frameMs = it.frameMs; jank = it.jank }
             }
             if (n.threads && fgPid > 0) threads = sampleThreads(ses, fgPid, nowNs)
@@ -189,7 +205,7 @@ class Sampler(private val ctx: Context) {
         return Snapshot(
             cpuPct = cpuTotal, cpuEstimated = est, clusters = cl,
             ramUsedMb = used.toInt(), ramTotalMb = tot.toInt(), swapUsedMb = swapUsed.toInt(), swapTotalMb = swapTot.toInt(),
-            gpuPct = gpuPct, gpuMhz = gpuMhz,
+            gpuPct = gpuPct, gpuMhz = gpuMhz, gpuEstimated = gpuEst,
             powerW = lastPower, charging = charging, battPct = pct, battTempC = battTemp, socTempC = lastSoc,
             fps = fps, frameMs = frameMs, jank = jank,
             fgPackage = if (priv) fgPkg else null, fgLabel = if (priv) fgPkg?.let { labelFor(it) } else null,
@@ -209,7 +225,7 @@ class Sampler(private val ctx: Context) {
         return mapOf(
             "mem" to (b.ramTotalMb > 0 && b.powerW != null),
             "cpu" to (b.cpuPct != null && !b.cpuEstimated && b.clusters.any { it.freqMhz != null }),
-            "gpu_load" to (b.gpuPct != null),
+            "gpu_load" to (b.gpuPct != null && !b.gpuEstimated),
             "gpu_freq" to (b.gpuMhz != null),
             "temp" to (b.socTempC != null),
             "apps" to b.procs.isNotEmpty(),
@@ -233,10 +249,15 @@ class Sampler(private val ctx: Context) {
             rows.groupBy({ it.second }, { it.first }).entries.sortedBy { it.key }.map { Cluster(it.value.sorted(), it.key) }
         }
         val loads = ArrayList<String>(); val freqs = ArrayList<String>()
+        gpuLo = 0; gpuHi = 0
         for (l in (ses.exec(Scripts.gpu) ?: "").lineSequence()) {
             val t = l.trim()
             if (t.startsWith("DF ")) freqs.add(t.substring(3).trim())
             else if (t.startsWith("LN ")) loads.add(t.substring(3).trim())
+            else if (t.startsWith("GR ") && gpuHi == 0) {
+                val q = ints(t.substring(3))
+                if (q.size >= 2) { gpuLo = hzToMhz(q[0]); gpuHi = hzToMhz(q[1]) }
+            }
         }
         loads.addAll(DEFAULT_LOAD); freqs.addAll(DEFAULT_FREQ)
         gpuFreqList = freqs.distinct().take(12).joinToString(" ")
@@ -245,6 +266,9 @@ class Sampler(private val ctx: Context) {
             .replace("@GPUFREQ@", freqs.distinct().take(12).joinToString(" "))
         setupLevel = lvl
     }
+
+    /** All whole numbers in a text, in order. Lets one parser read "35", "35 %", "1 0 800000" and similar. */
+    private fun ints(s: String): List<Long> = INT_RE.findAll(s).mapNotNull { it.value.toLongOrNull() }.toList()
 
     private fun hzToMhz(v: Long): Int = when {
         v >= 10_000_000L -> (v / 1_000_000L).toInt()
@@ -388,6 +412,7 @@ class Sampler(private val ctx: Context) {
         prevCnt = c; prevCntNs = nowNs
         if (p < 0 || nowNs - pn < 200_000_000L || c < p) return null
         val fps = ((c - p) * 1e9 / (nowNs - pn)).toFloat()
+        if (!fps.isFinite() || fps > 480f) return null
         return FpsRes(fps, if (fps > 0f) 1000f / fps else null, 0)
     }
 
@@ -467,7 +492,9 @@ class Sampler(private val ctx: Context) {
         if (span <= 0) return null
         val d = win.zipWithNext { a, b -> b - a }
         val med = d.sorted()[d.size / 2]
-        return FpsRes(((win.size - 1) * 1e9 / span).toFloat(), (d.average() / 1e6).toFloat(), d.count { it > med * 2 })
+        val f = ((win.size - 1) * 1e9 / span).toFloat()
+        if (!f.isFinite() || f > 480f) return null
+        return FpsRes(f, (d.average() / 1e6).toFloat(), d.count { it > med * 2 })
     }
 
     private fun sampleThreads(ses: ShellSession, pid: Int, nowNs: Long): List<ThreadLoad> {
@@ -488,6 +515,8 @@ class Sampler(private val ctx: Context) {
     }
 
     companion object {
+        private const val FPS_HOLD = 4
+        private val INT_RE = Regex("\\d+")
         private val WS = Regex("\\s+")
         private val CNT_RE = Regex("Parcel\\(\\s*([0-9a-fA-F]{8})\\s+([0-9a-fA-F]{8})")
         private val FREQ_RE = Regex("cpu(\\d+)/")
@@ -496,10 +525,12 @@ class Sampler(private val ctx: Context) {
         private val IGNORE_PROC = setOf("sh", "su", "cat", "cut", "toybox", "mksh")
         private val DEFAULT_LOAD = listOf(
             "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage", "/sys/class/misc/mali0/device/utilization",
-            "/sys/kernel/ged/hal/gpu_utilization", "/sys/kernel/gpu/gpu_busy"
+            "/sys/kernel/ged/hal/gpu_utilization", "/sys/kernel/gpu/gpu_busy", "/sys/module/ged/parameters/gpu_loading",
+            "/sys/class/misc/mali0/device/gpu_utilization", "/proc/mali/utilization"
         )
         private val DEFAULT_FREQ = listOf(
-            "/sys/class/kgsl/kgsl-3d0/gpuclk", "/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq", "/sys/kernel/gpu/gpu_clock"
+            "/sys/class/kgsl/kgsl-3d0/gpuclk", "/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq", "/sys/kernel/gpu/gpu_clock",
+            "/sys/kernel/ged/hal/current_freqency", "/sys/class/misc/mali0/device/clock", "/sys/class/misc/mali0/device/cur_freq"
         )
     }
 }

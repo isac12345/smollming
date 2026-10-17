@@ -7,18 +7,32 @@ import org.json.JSONObject
 import java.io.File
 import kotlin.math.ceil
 
-class Stats(val avg: Float, val max: Float, val min: Float, val low1: Float, val low5: Float, val jank: Int, val seconds: Float)
+class Stats(
+    val avg: Float, val max: Float, val min: Float, val low1: Float, val low5: Float, val jank: Int, val seconds: Float,
+    val stability: Int, val target: Float
+)
 
 fun Record.stats(): Stats {
-    val f = samples.map { it.fps }.sorted()
+    val f = samples.map { it.fps }.filter { it.isFinite() }.sorted()
+    if (f.isEmpty()) return Stats(0f, 0f, 0f, 0f, 0f, 0, samples.lastOrNull()?.t ?: 0f, 100, 60f)
     fun low(p: Double): Float {
         val k = maxOf(1, ceil(f.size * p).toInt())
         return f.take(k).average().toFloat()
     }
     val avg = f.average().toFloat()
+    val stable = f.count { it >= avg * 0.9f } * 100 / f.size
+    // Closest common screen speed above the best frame rate, so the ring shows how close the game got to it.
+    val target = listOf(30f, 45f, 60f, 90f, 120f, 144f).firstOrNull { it >= f.last() * 0.97f } ?: f.last()
     // The light FPS method has no per-frame data, so count seconds that dipped well below the average.
     val jank = if (samples.any { it.jank > 0 }) samples.sumOf { it.jank } else f.count { it < avg * 0.8f }
-    return Stats(avg, f.last(), f.first(), low(0.01), low(0.05), jank, samples.last().t)
+    return Stats(avg, f.last(), f.first(), low(0.01), low(0.05), jank, samples.last().t, stable, target)
+}
+
+/** The slowest moments (time, fps), at most [n], in time order. Only samples clearly below the average count. */
+fun Record.dips(n: Int = 4): List<Pair<Float, Float>> {
+    if (samples.isEmpty()) return emptyList()
+    val avg = samples.map { it.fps }.average().toFloat()
+    return samples.filter { it.fps < avg * 0.9f }.sortedBy { it.fps }.take(n).sortedBy { it.t }.map { it.t to it.fps }
 }
 
 /** FPS recordings are saved as small JSON files in the app's private folder. */

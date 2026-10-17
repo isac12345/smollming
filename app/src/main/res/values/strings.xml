@@ -223,4 +223,27 @@
     <string name="notif_show">Show</string>
     <string name="st_keep">Keep running</string>
     <string name="st_keep_desc">So the system does not close the floating panel</string>
+    <string name="fl_style">Panel style</string>
+    <string name="fl_preview">Preview over a game</string>
+    <string name="fl_panel_off">Panel is off</string>
+    <string name="fl_view_fps">FPS</string>
+    <string name="fl_view_info">Info</string>
+    <string name="fl_view_rec">Recording</string>
+    <string name="st_list">List</string>
+    <string name="st_bar">Bar</string>
+    <string name="st_grid">Cards</string>
+    <string name="st_ring">Rings</string>
+    <string name="st_spark">Graph</string>
+    <string name="st_mini">Mini</string>
+    <string name="rec_sum_count">Recordings</string>
+    <string name="rec_sum_top">Highest</string>
+    <string name="rec_all">All</string>
+    <string name="rec_stable">Stable</string>
+    <string name="rec_unstable">Some stutter</string>
+    <string name="rec_touch">Touch the chart to see values</string>
+    <string name="rec_moments">Slow moments</string>
+    <string name="rec_avg_label">Average FPS</string>
+    <string name="rec_stutters_n">%1$d stutters</string>
+    <string name="na">N/A</string>
+    <string name="gpu_est_note">Estimated from the GPU speed. This phone has no GPU load file.</string>
 </resources>
