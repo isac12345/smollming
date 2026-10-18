@@ -459,7 +459,7 @@ class Sampler(private val ctx: Context) {
             layerTry[pkg] = seq
             // Nama paket dari fg.sh (/proc) tidak dipercaya: validasi dulu, jangan sisipkan
             // ke shell kalau mengandung karakter aneh (injeksi perintah sebagai root/Shizuku).
-            if (pkg.isEmpty() || pkg.any { c -> !(c.isLetterOrDigit() || c == '.' || c == '_') }) return null
+            if (!pkg.matches(Regex("^[A-Za-z0-9._]+\$"))) return null
             layer = pickLayer((ses.exec("dumpsys SurfaceFlinger --list | grep -F '${pkg.replace(\"'\", \"'\\\\''\")}'") ?: "").lines()) ?: return null
             layerCache[pkg] = layer
         }
