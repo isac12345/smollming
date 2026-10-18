@@ -18,7 +18,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.TextView
-import android.widget.Toast
 import com.smollming.monitor.R
 import com.smollming.monitor.core.Prefs
 import com.smollming.monitor.data.Monitor
@@ -54,13 +53,48 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     private var mainOn = false
     private var thrOn = false
 
+    // An invisible full-screen window. Its measured size is what the drag limits must use,
+    // because some ROMs report portrait metrics (sc=576x1280, rot=0) while the screen is really
+    // landscape. Measuring avoids trusting the rotation report. It never reads data and takes no
+    // touch, because FLAG_NOT_TOUCHABLE is set.
+    private val probe = View(ctx)
+    private val probeLp = WindowManager.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        PixelFormat.TRANSPARENT
+    ).apply { gravity = Gravity.TOP or Gravity.START }
+    private var probeW = 0
+    private var probeH = 0
+    private var probeOn = false
+
+    private fun ensureProbe() {
+        if (probeOn) return
+        try { wm.addView(probe, probeLp) } catch (_: Exception) { return }
+        probeOn = true
+    }
+
+    private fun dropProbe() {
+        if (!probeOn) return
+        try { wm.removeView(probe) } catch (_: Exception) {}
+        probeOn = false
+        probeW = 0; probeH = 0
+    }
+
+    private fun clampAll() {
+        clampLp(panel, mainLp)
+        clampLp(thrTv, thrLp)
+        if (mainOn) { try { wm.updateViewLayout(panel, mainLp) } catch (_: Exception) {} }
+        if (thrOn) { try { wm.updateViewLayout(thrTv, thrLp) } catch (_: Exception) {} }
+    }
+
     /**
      * Screen size in the CURRENT rotation, used for the drag limits.
-     * API 30+ reads the live window bounds. Below that, Display.getSize is used because it
-     * applies the current rotation, unlike getRealMetrics which reports the natural (portrait)
-     * size and would make the drag limit stop at half a landscape screen.
+     * Prefers the measured probe, then the live window bounds (API 30+), then Display.getSize.
      */
     private fun screen(): IntArray {
+        if (probeW > 0 && probeH > 0) return intArrayOf(probeW, probeH)
         if (Build.VERSION.SDK_INT >= 30) {
             val b = wm.currentWindowMetrics.bounds
             return intArrayOf(b.width(), b.height())
@@ -104,6 +138,14 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     init {
         attachTouch(panel, mainLp, "panel") { e -> onMainTap(e) }
         attachTouch(thrTv, thrLp, "thread") { }
+        probe.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
+            val w = r - l
+            val h = b - t
+            if (w > 0 && h > 0 && (w != probeW || h != probeH)) {
+                probeW = w; probeH = h
+                clampAll()
+            }
+        }
     }
 
     /** Drag to move, short tap = onTap, long press = hide everything. */
@@ -127,19 +169,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
                 }
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(longRun)
-                    if (long) { /* already hidden */ } else if (moved) {
-                        // TEMPORARY DIAGNOSTIC: remove once the user reports these numbers.
-                        val s = screen()
-                        val w = if (lp.width > 0) lp.width else if (v.width > 0) v.width else dp(150)
-                        @Suppress("DEPRECATION")
-                        val rot = displays.getDisplay(Display.DEFAULT_DISPLAY).rotation
-                        Toast.makeText(
-                            ctx,
-                            "DBG sc=${s[0]}x${s[1]} w=$w x=${lp.x} y=${lp.y} maxX=${maxOf(0, s[0] - w)} rot=$rot key=${posKey(key)}",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        Prefs.setPos(posKey(key), lp.x, lp.y)
-                    } else onTap(e)
+                    if (long) { /* already hidden */ } else if (moved) Prefs.setPos(posKey(key), lp.x, lp.y) else onTap(e)
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> { handler.removeCallbacks(longRun); true }
@@ -191,6 +221,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
 
     /** Add or remove the windows to match the settings and re-apply their look. */
     fun sync() {
+        ensureProbe()
         if (Prefs.ovPanel) {
             panel.sizeSp = Prefs.ovTextSize.toFloat(); panel.opacity = Prefs.ovOpacity
             panel.recLabel = ctx.getString(R.string.ov_rec_btn)
@@ -214,6 +245,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     fun removeAll() {
         if (mainOn) { try { wm.removeView(panel) } catch (_: Exception) {}; mainOn = false }
         if (thrOn) { try { wm.removeView(thrTv) } catch (_: Exception) {}; thrOn = false }
+        dropProbe()
     }
 
     /** Called when the screen turns on or the phone is unlocked: some ROMs drop overlay windows, so add them again. */
