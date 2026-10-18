@@ -3,13 +3,14 @@ package com.smollming.monitor.overlay
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Point
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.DisplayMetrics
 import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
@@ -17,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.TextView
+import android.widget.Toast
 import com.smollming.monitor.R
 import com.smollming.monitor.core.Prefs
 import com.smollming.monitor.data.Monitor
@@ -52,12 +54,22 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     private var mainOn = false
     private var thrOn = false
 
-    /** Real screen size right now. Changes when the phone rotates. */
-    @Suppress("DEPRECATION")
+    /**
+     * Screen size in the CURRENT rotation, used for the drag limits.
+     * API 30+ reads the live window bounds. Below that, Display.getSize is used because it
+     * applies the current rotation, unlike getRealMetrics which reports the natural (portrait)
+     * size and would make the drag limit stop at half a landscape screen.
+     */
     private fun screen(): IntArray {
-        val m = DisplayMetrics()
-        displays.getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(m)
-        return intArrayOf(m.widthPixels, m.heightPixels)
+        if (Build.VERSION.SDK_INT >= 30) {
+            val b = wm.currentWindowMetrics.bounds
+            return intArrayOf(b.width(), b.height())
+        }
+        @Suppress("DEPRECATION")
+        val p = Point()
+        @Suppress("DEPRECATION")
+        displays.getDisplay(Display.DEFAULT_DISPLAY).getSize(p)
+        return intArrayOf(p.x, p.y)
     }
 
     private fun posKey(key: String): String { val s = screen(); return key + (if (s[0] > s[1]) "L" else "P") }
@@ -115,7 +127,19 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
                 }
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(longRun)
-                    if (long) { /* already hidden */ } else if (moved) Prefs.setPos(posKey(key), lp.x, lp.y) else onTap(e)
+                    if (long) { /* already hidden */ } else if (moved) {
+                        // TEMPORARY DIAGNOSTIC: remove once the user reports these numbers.
+                        val s = screen()
+                        val w = if (lp.width > 0) lp.width else if (v.width > 0) v.width else dp(150)
+                        @Suppress("DEPRECATION")
+                        val rot = displays.getDisplay(Display.DEFAULT_DISPLAY).rotation
+                        Toast.makeText(
+                            ctx,
+                            "DBG sc=${s[0]}x${s[1]} w=$w x=${lp.x} y=${lp.y} maxX=${maxOf(0, s[0] - w)} rot=$rot key=${posKey(key)}",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        Prefs.setPos(posKey(key), lp.x, lp.y)
+                    } else onTap(e)
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> { handler.removeCallbacks(longRun); true }
