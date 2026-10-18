@@ -6,6 +6,7 @@ import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -52,12 +53,24 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     private var mainOn = false
     private var thrOn = false
 
-    /** Real screen size right now. Changes when the phone rotates. */
+    /**
+     * Real screen size right now, in the CURRENT rotation.
+     * getRealMetrics always reports the natural (portrait) size, so it has to be swapped when the
+     * phone is on its side. Without that swap the drag limit stayed at the portrait width and the
+     * panel could never pass the middle of a landscape screen.
+     */
     @Suppress("DEPRECATION")
     private fun screen(): IntArray {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val b = wm.currentWindowMetrics.bounds
+            return intArrayOf(b.width(), b.height())
+        }
+        val d = displays.getDisplay(Display.DEFAULT_DISPLAY)
         val m = DisplayMetrics()
-        displays.getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(m)
-        return intArrayOf(m.widthPixels, m.heightPixels)
+        d.getRealMetrics(m)
+        val swap = d.rotation == Display.ROTATION_90 || d.rotation == Display.ROTATION_270
+        return if (swap) intArrayOf(m.heightPixels, m.widthPixels)
+        else intArrayOf(m.widthPixels, m.heightPixels)
     }
 
     private fun posKey(key: String): String { val s = screen(); return key + (if (s[0] > s[1]) "L" else "P") }
