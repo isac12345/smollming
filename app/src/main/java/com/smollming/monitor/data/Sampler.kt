@@ -457,7 +457,10 @@ class Sampler(private val ctx: Context) {
             val at = layerTry[pkg] ?: -100
             if (seq - at < 5) return null          // do not list layers more than once per 5 samples
             layerTry[pkg] = seq
-            layer = pickLayer((ses.exec("dumpsys SurfaceFlinger --list | grep -F '$pkg'") ?: "").lines()) ?: return null
+            // Nama paket dari fg.sh (/proc) tidak dipercaya: validasi dulu, jangan sisipkan
+            // ke shell kalau mengandung karakter aneh (injeksi perintah sebagai root/Shizuku).
+            if (!pkg.matches(Regex("""^[A-Za-z0-9._]+$"""))) return null
+            layer = pickLayer((ses.exec("dumpsys SurfaceFlinger --list | grep -F '${pkg.replace(\"'\", \"'\\\\''\")}'") ?: "").lines()) ?: return null
             layerCache[pkg] = layer
         }
         val out = ses.exec("dumpsys SurfaceFlinger --latency '${layer.replace("'", "'\\''")}'")
