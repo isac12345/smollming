@@ -111,6 +111,7 @@ private val STYLES = listOf(
     "list" to R.string.st_list, "bar" to R.string.st_bar, "grid" to R.string.st_grid,
     "ring" to R.string.st_ring, "spark" to R.string.st_spark, "mini" to R.string.st_mini
 )
+private val REC_STYLES = listOf("grid" to R.string.st_cards, "ring" to R.string.st_rings, "spark" to R.string.st_graph)
 private val DEMO_FPS = floatArrayOf(60f, 62f, 59f, 61f, 60f, 58f, 60f, 61f, 57f, 60f, 59f, 60f, 61f, 60f, 52f, 58f, 60f, 61f, 60f, 60f)
 private val DEMO_ROWS = listOf(
     PRow("cpu", "CPU", "34% \u00B7 2000 MHz", "34%", 34f), PRow("gpu", "GPU", "28% \u00B7 680 MHz", "28%", 28f),
@@ -125,6 +126,7 @@ fun FloatingScreen() {
     var panel by remember { mutableStateOf(Prefs.ovPanel) }
     var thr by remember { mutableStateOf(Prefs.ovThread) }
     var style by remember { mutableStateOf(Prefs.ovStyle) }
+    var recStyle by remember { mutableStateOf(Prefs.recStyle) }
     var opacity by remember { mutableFloatStateOf(Prefs.ovOpacity.toFloat()) }
     var txtSize by remember { mutableFloatStateOf(Prefs.ovTextSize.toFloat()) }
     var len by remember { mutableStateOf(Prefs.recordSec.toString()) }
@@ -180,7 +182,7 @@ fun FloatingScreen() {
                     factory = { PanelView(it) },
                     update = { v ->
                         v.sizeSp = txtSize; v.opacity = opacity.toInt(); v.maxWidthPx = demoMaxPx; v.recLabel = recLabel
-                        v.set(style, mode, fps, rows, recText, DEMO_FPS)
+                        v.set(if (view == "rec") recStyle else style, mode, fps, rows, recText, DEMO_FPS)
                     }
                 )
             } else {
@@ -212,6 +214,31 @@ fun FloatingScreen() {
                                 v.set(k, 1, fps, rows, "", DEMO_FPS)
                             }
                         )
+                    }
+                    Text(stringResource(res), fontSize = 12.sp, color = if (on) cs.onSurface else muted, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+        if (view == "rec") {
+            SectionLabel(stringResource(R.string.fl_style))
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                REC_STYLES.forEach { (k, res) ->
+                    val on = k == recStyle
+                    val shape = RoundedCornerShape(16.dp)
+                    Column(
+                        Modifier.clip(shape).border(2.dp, if (on) cs.primary else Color.Transparent, shape)
+                            .clickable { recStyle = k; Prefs.recStyle = k; MonitorService.sync(ctx) }.padding(4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(Modifier.size(width = 112.dp, height = 108.dp).clip(RoundedCornerShape(12.dp)).background(stage).padding(10.dp)) {
+                            AndroidView(
+                                factory = { PanelView(it) },
+                                update = { v ->
+                                    v.sizeSp = 6f / fontScale; v.opacity = 85; v.maxWidthPx = thumbMaxPx; v.recLabel = recLabel
+                                    v.set(k, 2, fps, rows, recText, DEMO_FPS)
+                                }
+                            )
+                        }
                     }
                     Text(stringResource(res), fontSize = 12.sp, color = if (on) cs.onSurface else muted, modifier = Modifier.padding(top = 4.dp))
                 }
