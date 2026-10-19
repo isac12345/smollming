@@ -147,16 +147,7 @@ class PanelView(ctx: Context) : View(ctx) {
     private fun layoutOrDraw(c: Canvas?) {
         recRect.setEmpty()
         when (mode) {
-            2 -> when (style) {
-                "pill" -> recPill(c)
-                else -> {
-                    when (style) {
-                        "bar" -> bar(c); "grid" -> grid(c); "ring" -> ring(c)
-                        "spark" -> sparkLook(c); "mini" -> mini(c); else -> list(c)
-                    }
-                    recStrip(c, recText)
-                }
-            }
+            2 -> recPill(c)
             0 -> pill(c)
             else -> when (style) {
                 "bar" -> bar(c)
@@ -174,16 +165,6 @@ class PanelView(ctx: Context) : View(ctx) {
         rr(c, 0f, 0f, w, h, h / 2f, RED)
         txt(c, recText, w / 2f, h / 2f, 1f, true, Color.WHITE, Paint.Align.CENTER)
         cw = w; chh = h
-    }
-
-    private fun recStrip(c: Canvas?, rt: String) {
-        val w = tw(rt, 1f, true) + 1.8f * u
-        val h = 2.3f * u
-        rr(c, 0f, chh, w, h, h / 2f, RED)
-        txt(c, rt, w / 2f, chh + h / 2f, 1f, true, Color.WHITE, Paint.Align.CENTER)
-        recDot(c, w - 0.9f * u, chh + h / 2f, 1.6f * u)
-        chh += h
-        cw = maxOf(cw, w)
     }
 
     private fun pill(c: Canvas?) {

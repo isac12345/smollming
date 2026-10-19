@@ -281,7 +281,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         lastSnap = s; lastRec = rec
         val recording = rec != null
         val fps = fpsText(s)
-        val style = if (recording) Prefs.recStyle else Prefs.ovStyle
+        val style = Prefs.ovStyle
         val m = if (recording) 2 else if (mode == Mode.INFO) 1 else 0   // 0 FPS pill, 1 info + button, 2 recording pill
         val f = s.fps
         if (f != null && f.isFinite()) {

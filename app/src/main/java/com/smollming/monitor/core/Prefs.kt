@@ -39,7 +39,6 @@ object Prefs {
     var ovPanel by Pref("ov_panel", false)          // the single floating panel (FPS / info / record)
     var ovThread by Pref("ov_thread", false)
     var ovStyle by Pref("ov_style", "list")          // list | bar | grid | ring | spark | mini
-var recStyle by Pref("rec_style", "pill")        // pill | grid | ring | spark (mode rekaman)
     var showFps by Pref("sh_fps", true)
     var showCpu by Pref("sh_cpu", true)
     var showGpu by Pref("sh_gpu", true)
