@@ -111,7 +111,7 @@ private val STYLES = listOf(
     "list" to R.string.st_list, "bar" to R.string.st_bar, "grid" to R.string.st_grid,
     "ring" to R.string.st_ring, "spark" to R.string.st_spark, "mini" to R.string.st_mini
 )
-private val REC_STYLES = listOf("grid" to R.string.st_grid, "ring" to R.string.st_ring, "spark" to R.string.st_spark)
+private val REC_STYLES = listOf("grid" to R.string.st_cards, "ring" to R.string.st_rings, "spark" to R.string.st_graph)
 private val DEMO_FPS = floatArrayOf(60f, 62f, 59f, 61f, 60f, 58f, 60f, 61f, 57f, 60f, 59f, 60f, 61f, 60f, 52f, 58f, 60f, 61f, 60f, 60f)
 private val DEMO_ROWS = listOf(
     PRow("cpu", "CPU", "34% \u00B7 2000 MHz", "34%", 34f), PRow("gpu", "GPU", "28% \u00B7 680 MHz", "28%", 28f),
