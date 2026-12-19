@@ -80,20 +80,25 @@ class DaemonClient(private val binPath: String, private val level: Level) {
         return try {
             val w = writer ?: return null
             w.write(cmd)
-            w.write('\n')
+            w.write("\n")
             w.flush()
             val sb = StringBuilder(2048)
             val end = System.currentTimeMillis() + timeoutMs
+            var out: String? = null
             while (true) {
                 val left = end - System.currentTimeMillis()
                 val line = if (left > 0) queue.poll(left, TimeUnit.MILLISECONDS) else null
                 if (line == null || line == DAEMON_EOF) {
                     close()
-                    return null
+                    break
                 }
-                if (line == END_MARK) return sb.toString()
+                if (line == END_MARK) {
+                    out = sb.toString()
+                    break
+                }
                 sb.append(line).append('\n')
             }
+            out
         } catch (_: Exception) {
             close()
             null
