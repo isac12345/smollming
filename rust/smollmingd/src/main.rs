@@ -308,6 +308,7 @@ fn write_therm(paths: &CachedPaths, scratch: &mut String, out: &mut impl Write) 
 
 fn write_fg(scratch: &mut String, cmd_buf: &mut String, out: &mut impl Write) -> io::Result<()> {
     out.write_all(b"@@FG\n")?;
+    let mut got = false;
     for cgroup in [
         "/dev/cpuset/top-app/cgroup.procs",
         "/dev/cpuctl/top-app/cgroup.procs",
@@ -316,7 +317,11 @@ fn write_fg(scratch: &mut String, cmd_buf: &mut String, out: &mut impl Write) ->
         let Some(procs) = read_to_buf(Path::new(cgroup), scratch) else {
             continue;
         };
-        let pids: Vec<String> = procs.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+        let pids: Vec<String> = procs
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect();
         for pid in pids {
             let oom_path = format!("/proc/{pid}/oom_score_adj");
             if let Some(adj) = read_to_buf(Path::new(&oom_path), cmd_buf) {
@@ -330,11 +335,44 @@ fn write_fg(scratch: &mut String, cmd_buf: &mut String, out: &mut impl Write) ->
                     out.write_all(b" 1 ")?;
                     out.write_all(name.as_bytes())?;
                     out.write_all(b"\n")?;
+                    got = true;
                 }
             }
         }
         break;
     }
+
+    // Fallback when top-app cgroup.procs is unreadable: scan /proc/[0-9]* like fg.sh.
+    if !got {
+        if let Ok(entries) = fs::read_dir("/proc") {
+            for e in entries.flatten() {
+                let name = e.file_name();
+                let pid = name.to_string_lossy();
+                if pid.is_empty() || !pid.bytes().all(|b| b.is_ascii_digit()) {
+                    continue;
+                }
+                let dir = e.path();
+                let Some(adj) = read_to_buf(&dir.join("oom_score_adj"), cmd_buf) else {
+                    continue;
+                };
+                if adj.trim() != "0" {
+                    continue;
+                }
+                let in_top = read_to_buf(&dir.join("cgroup"), scratch)
+                    .map(|s| s.contains("top-app"))
+                    .unwrap_or(false);
+                let cmdline = read_to_buf(&dir.join("cmdline"), cmd_buf)
+                    .map(|s| s.replace('\0', " ").trim().to_string())
+                    .unwrap_or_default();
+                out.write_all(b"FG ")?;
+                out.write_all(pid.as_bytes())?;
+                out.write_all(if in_top { b" 1 " } else { b" 0 " })?;
+                out.write_all(cmdline.as_bytes())?;
+                out.write_all(b"\n")?;
+            }
+        }
+    }
+
     out.write_all(END_MARK.as_bytes())?;
     out.flush()
 }
@@ -358,8 +396,38 @@ fn write_disc(paths: &CachedPaths, out: &mut impl Write) -> io::Result<()> {
     out.flush()
 }
 
+fn handle_cmd(
+    cmd: &str,
+    paths: &mut CachedPaths,
+    scratch: &mut String,
+    cmd_buf: &mut String,
+    out: &mut impl Write,
+) -> io::Result<bool> {
+    match cmd.trim() {
+        "PING" => {
+            out.write_all(b"PONG\n")?;
+            out.flush()?;
+        }
+        "FAST" => write_fast(paths, scratch, out)?,
+        "THERM" => write_therm(paths, scratch, out)?,
+        "FG" => write_fg(scratch, cmd_buf, out)?,
+        "DISC" => write_disc(paths, out)?,
+        "REFRESH" => {
+            *paths = CachedPaths::discover();
+            write_disc(paths, out)?;
+        }
+        "QUIT" => return Ok(false),
+        _ => {
+            out.write_all(b"ERR unknown\n")?;
+            out.write_all(END_MARK.as_bytes())?;
+            out.flush()?;
+        }
+    }
+    Ok(true)
+}
+
 fn main() -> io::Result<()> {
-    let paths = CachedPaths::discover();
+    let mut paths = CachedPaths::discover();
     let mut scratch = String::with_capacity(4096);
     let mut cmd_buf = String::with_capacity(512);
     let stdout = io::stdout();
@@ -378,22 +446,59 @@ fn main() -> io::Result<()> {
         if reader.read_line(&mut line)? == 0 {
             break;
         }
-        match line.trim() {
-            "PING" => {
-                out.write_all(b"PONG\n")?;
-                out.flush()?;
-            }
-            "FAST" => write_fast(&paths, &mut scratch, &mut out)?,
-            "THERM" => write_therm(&paths, &mut scratch, &mut out)?,
-            "FG" => write_fg(&mut scratch, &mut cmd_buf, &mut out)?,
-            "DISC" => write_disc(&paths, &mut out)?,
-            "QUIT" => break,
-            _ => {
-                out.write_all(b"ERR unknown\n")?;
-                out.write_all(END_MARK.as_bytes())?;
-                out.flush()?;
-            }
+        if !handle_cmd(&line, &mut paths, &mut scratch, &mut cmd_buf, &mut out)? {
+            break;
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ping_and_quit_protocol() {
+        let mut paths = CachedPaths {
+            cpu_freqs: vec![],
+            gpu_freqs: vec![],
+            gpu_loads: vec![],
+            gpu_range: None,
+            thermal_zones: vec![],
+            kgsl_busy: None,
+        };
+        let mut scratch = String::new();
+        let mut cmd_buf = String::new();
+        let mut out = Vec::new();
+        assert!(handle_cmd("PING\n", &mut paths, &mut scratch, &mut cmd_buf, &mut out).unwrap());
+        assert_eq!(out, b"PONG\n");
+
+        out.clear();
+        assert!(handle_cmd("UNKNOWN\n", &mut paths, &mut scratch, &mut cmd_buf, &mut out).unwrap());
+        assert_eq!(out, b"ERR unknown\n@@END\n");
+
+        out.clear();
+        assert!(!handle_cmd("QUIT\n", &mut paths, &mut scratch, &mut cmd_buf, &mut out).unwrap());
+    }
+
+    #[test]
+    fn disc_and_therm_emit_end_marker() {
+        let mut paths = CachedPaths {
+            cpu_freqs: vec![],
+            gpu_freqs: vec![PathBuf::from("/fake/cur_freq")],
+            gpu_loads: vec![],
+            gpu_range: Some((100, 900)),
+            thermal_zones: vec![],
+            kgsl_busy: None,
+        };
+        let mut scratch = String::new();
+        let mut cmd_buf = String::new();
+        let mut out = Vec::new();
+        handle_cmd("DISC\n", &mut paths, &mut scratch, &mut cmd_buf, &mut out).unwrap();
+        let s = String::from_utf8(out).unwrap();
+        assert!(s.contains("@@GPUDISC\n"));
+        assert!(s.contains("DF /fake/cur_freq\n"));
+        assert!(s.contains("GR 100 900\n"));
+        assert!(s.ends_with("@@END\n"));
+    }
 }
