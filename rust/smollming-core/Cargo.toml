@@ -1,0 +1,7 @@
+[package]
+name = "smollming-core"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-dependency fast parsers and calculators for Smollming monitor"
+
+[dependencies]

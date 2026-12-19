@@ -1,0 +1,8 @@
+[package]
+name = "smollmingd"
+version = "0.1.0"
+edition = "2021"
+description = "Lightweight persistent native sampling daemon for Smollming"
+
+[dependencies]
+smollming-core = { path = "../smollming-core" }
