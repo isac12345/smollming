@@ -23,9 +23,12 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
-      - name: Test Rust core (smollming-core)
+          components: clippy
+      - name: Lint & test Rust core (clippy + cargo test)
         working-directory: rust
-        run: cargo test --workspace
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
       - name: Setup Android SDK
         run: |
           export ANDROID_SDK_ROOT=/usr/local/lib/android/sdk
