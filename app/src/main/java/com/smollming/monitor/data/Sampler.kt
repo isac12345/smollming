@@ -72,16 +72,35 @@ class Sampler(private val ctx: Context) {
         val nowNs = System.nanoTime()
         val priv = lvl != Level.BASIC
 
-        val script = StringBuilder(baseScript)
-        if (tick % 5 == 0) script.append('\n').append(Scripts.therm)
         val wantProcs = n.procs
-        if (wantProcs) script.append('\n').append(Scripts.procs)
         val wantFg = priv && (n.fps || n.threads || n.fg) && (tick % 3 == 0 || fgPkg == null)
-        if (wantFg) script.append('\n').append(Scripts.fg)
         val wantEngine = priv && n.engine && tick % 5 == 0
-        if (wantEngine) script.append('\n').append(Scripts.engine)
-        if (n.caps) script.append('\n').append(Scripts.caps.replace("@GPUFREQ@", gpuFreqList))
-        val sec = parseSections(ses.exec(script.toString(), 6000) ?: "")
+        val wantTherm = tick % 5 == 0
+
+        val daemon = Access.daemon()
+        val fastOut = daemon?.query("FAST", 500)
+        val raw = if (fastOut != null) {
+            val sb = StringBuilder(fastOut)
+            if (wantTherm) daemon.query("THERM", 500)?.let { sb.append(it) }
+            if (wantFg) daemon.query("FG", 500)?.let { sb.append(it) }
+            if (wantProcs || wantEngine || n.caps) {
+                val extra = StringBuilder()
+                if (wantProcs) extra.append('\n').append(Scripts.procs)
+                if (wantEngine) extra.append('\n').append(Scripts.engine)
+                if (n.caps) extra.append('\n').append(Scripts.caps.replace("@GPUFREQ@", gpuFreqList))
+                ses.exec(extra.toString(), 6000)?.let { sb.append(it) }
+            }
+            sb.toString()
+        } else {
+            val script = StringBuilder(baseScript)
+            if (wantTherm) script.append('\n').append(Scripts.therm)
+            if (wantProcs) script.append('\n').append(Scripts.procs)
+            if (wantFg) script.append('\n').append(Scripts.fg)
+            if (wantEngine) script.append('\n').append(Scripts.engine)
+            if (n.caps) script.append('\n').append(Scripts.caps.replace("@GPUFREQ@", gpuFreqList))
+            ses.exec(script.toString(), 6000) ?: ""
+        }
+        val sec = parseSections(raw)
 
         // ---- CPU load (needs /proc/stat) and speed
         val cur = HashMap<String, LongArray>()

@@ -30,10 +30,12 @@ object Access {
         private set
 
     private var session: ShellSession = Shells.local()
+    @Volatile private var daemon: DaemonClient? = null
     private lateinit var app: Context
     private val lock = Any()
 
     fun session(): ShellSession = session
+    fun daemon(): DaemonClient? = daemon
 
     fun init(ctx: Context) {
         app = ctx.applicationContext
@@ -76,6 +78,11 @@ object Access {
         }
         val ns = next ?: (if (level == Level.BASIC && session.alive()) session else Shells.local())
         if (ns !== session) { val old = session; session = ns; old.close() }
+        if (lvl != level || daemon == null) {
+            val oldD = daemon
+            daemon = DaemonClient.binaryPath(app)?.let { DaemonClient(it, lvl) }
+            oldD?.close()
+        }
         level = lvl
         state.value = AccessState(lvl, installed, running, granted, rootOk)
     }
