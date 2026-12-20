@@ -323,16 +323,16 @@ private fun PillBox(
 
 @Composable
 fun Button(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) =
-    PillBox(onClick, modifier, MaterialTheme.colorScheme.primary, null, MaterialTheme.colorScheme.onPrimary, 22, 11, content)
+    PillBox(onClick, modifier, MaterialTheme.colorScheme.primary, null, MaterialTheme.colorScheme.onPrimary, 22, 11, body = content)
 
 @Composable
 fun OutlinedButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) =
     PillBox(onClick, modifier, Color.Transparent, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-        MaterialTheme.colorScheme.primary, 22, 11, content)
+        MaterialTheme.colorScheme.primary, 22, 11, body = content)
 
 @Composable
 fun TextButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) =
-    PillBox(onClick, modifier, Color.Transparent, null, MaterialTheme.colorScheme.primary, 12, 9, content)
+    PillBox(onClick, modifier, Color.Transparent, null, MaterialTheme.colorScheme.primary, 12, 9, body = content)
 
 @Composable
 fun FilterChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit) {
