@@ -1,0 +1,15 @@
+Theme: Suoming (Wuthering Waves)
+Character: Suoming (锁暝)
+Game: Wuthering Waves
+Copyright: Kuro Games
+Assets: official game artwork and English voice lines, sourced from the
+Wuthering Waves Wiki (wutheringwaves.fandom.com) Suoming gallery and
+voicelines pages.
+Purpose: non-commercial fan theme for the Smollming app.
+Files:
+- wallpaper.webp 3840x2160 official wallpaper
+- card.webp 2160x3840 official character card
+- splash.webp 1936x2048 official splash art
+- header.webp 1920x1080 official profile header
+- icon.webp 256x256 official resonator icon
+- voice/self_intro.ogg, idle_01.ogg, join_team_01.ogg, favorite_food.ogg
