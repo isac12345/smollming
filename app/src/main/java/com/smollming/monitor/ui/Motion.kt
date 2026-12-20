@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
@@ -346,7 +347,7 @@ fun Slider(
     var width by remember { mutableFloatStateOf(1f) }
     fun at(x: Float) = lo + (hi - lo) * (x / width).coerceIn(0f, 1f)
     Canvas(
-        modifier.fillMaxWidth().size(height = 36.dp)
+        modifier.fillMaxWidth().height(36.dp)
             .semantics {
                 progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(value.coerceIn(lo, hi), valueRange)
                 setProgress { v -> onValueChange(v.coerceIn(lo, hi)); onValueChangeFinished?.invoke(); true }
@@ -355,7 +356,7 @@ fun Slider(
                 detectTapGestures { o -> onValueChange(at(o.x)); onValueChangeFinished?.invoke() }
             }
             .pointerInput(lo, hi) {
-                androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                detectHorizontalDragGestures(
                     onDragEnd = { onValueChangeFinished?.invoke() },
                     onDragCancel = { onValueChangeFinished?.invoke() }
                 ) { ch, _ -> ch.consume(); onValueChange(at(ch.position.x)) }
