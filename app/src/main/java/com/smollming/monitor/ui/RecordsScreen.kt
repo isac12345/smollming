@@ -17,12 +17,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,7 +90,7 @@ fun RecordsScreen() {
         if (uri != null && r != null) {
             try {
                 ctx.contentResolver.openOutputStream(uri)?.use { it.write(RecordStore.csv(r).toByteArray()) }
-                Toast.makeText(ctx, R.string.rec_exported, Toast.LENGTH_SHORT).show()
+                Notice.show(ctx.getString(R.string.rec_exported))
             } catch (_: Exception) {}
         }
     }

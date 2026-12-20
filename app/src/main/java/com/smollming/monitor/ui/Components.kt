@@ -1,8 +1,5 @@
 package com.smollming.monitor.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -26,13 +23,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -72,7 +66,9 @@ fun AppBackground(content: @Composable BoxScope.() -> Unit) {
     val bg = MaterialTheme.colorScheme.background
     Box(Modifier.fillMaxSize().background(bg)) {
         if (UiState.wallpaper) {
-            Image(painterResource(R.drawable.wallpaper), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.11f)
+            val wp = themeImage("wallpaper", 1280)
+            if (wp != null) Image(wp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.16f)
+            else Image(painterResource(R.drawable.wallpaper), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.11f)
         }
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) { content() }
     }
@@ -92,7 +88,7 @@ fun SectionLabel(t: String) {
 fun Tile(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Surface(
-        modifier = if (onClick != null) modifier.clip(shape).clickable(onClick = onClick) else modifier,
+        modifier = if (onClick != null) modifier.clip(shape).pressable(onClick = onClick) else modifier,
         shape = shape,
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -120,7 +116,7 @@ fun TSub(t: String) { Text(t, fontSize = 12.sp, color = MaterialTheme.colorSchem
 /** Thin bar. The ease animation is read in the draw phase, so it never recomposes. */
 @Composable
 fun Meter(progress: Float) {
-    val p = animateFloatAsState(progress.coerceIn(0f, 1f), tween(450), label = "meter")
+    val p = rememberClockFloat(progress.coerceIn(0f, 1f))
     val track = MaterialTheme.colorScheme.outlineVariant
     val fill = MaterialTheme.colorScheme.primary
     Canvas(Modifier.fillMaxWidth().padding(vertical = 10.dp).height(4.dp)) {
@@ -176,7 +172,7 @@ fun ListRow(
     Column {
         if (divider) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(
-            (if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).fillMaxWidth().padding(vertical = 12.dp),
+            (if (onClick != null) Modifier.pressable(onClick = onClick) else Modifier).fillMaxWidth().padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
@@ -192,10 +188,7 @@ fun ListRow(
 @Composable
 fun SwitchRow(title: String, sub: String? = null, checked: Boolean, divider: Boolean = true, onChange: (Boolean) -> Unit) {
     ListRow(title, sub, divider = divider, trailing = {
-        Switch(
-            checked = checked, onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary, checkedThumbColor = Color.White)
-        )
+        Switch(checked = checked, onCheckedChange = onChange, label = title)
     })
 }
 
@@ -203,12 +196,12 @@ fun SwitchRow(title: String, sub: String? = null, checked: Boolean, divider: Boo
 @Composable
 fun SettingRow(title: String, value: String, sub: String? = null, content: @Composable ColumnScope.() -> Unit) {
     var open by remember { mutableStateOf(false) }
-    val rot = animateFloatAsState(if (open) 90f else 0f, tween(180), label = "chev")
+    val rot = rememberClockFloat(if (open) 90f else 0f, 180f)
     ListRow(title, sub, onClick = { open = !open }, trailing = {
         Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("  \u203A", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.graphicsLayer { rotationZ = rot.value })
     })
-    AnimatedVisibility(open) { Column(Modifier.padding(bottom = 10.dp), content = content) }
+    Appear(open) { Column(Modifier.padding(bottom = 10.dp), content = content) }
 }
 
 @Composable
@@ -239,7 +232,7 @@ fun TextTabs(options: List<Pair<String, String>>, selected: String, onSelect: (S
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         options.forEach { (v, l) ->
             val on = v == selected
-            Column(Modifier.clickable { onSelect(v) }.padding(vertical = 6.dp)) {
+            Column(Modifier.pressable { onSelect(v) }.padding(vertical = 6.dp)) {
                 Text(l, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                     color = if (on) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant)
                 Box(Modifier.padding(top = 4.dp).height(2.dp).width(if (on) 20.dp else 0.dp).background(MaterialTheme.colorScheme.primary))
@@ -251,11 +244,14 @@ fun TextTabs(options: List<Pair<String, String>>, selected: String, onSelect: (S
 /** Header image with the app name and the current access mode. No slogan. */
 @Composable
 fun Banner(level: Level) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     Box(Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(20.dp))) {
-        Image(painterResource(R.drawable.banner), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        val hdr = themeImage("header", 1280)
+        if (hdr != null) Image(hdr, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        else Image(painterResource(R.drawable.banner), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3080A0E)))))
         Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(R.drawable.logo), null, Modifier.size(34.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+            ThemeIcon(Modifier.size(34.dp).clip(CircleShape).pressable { playRandomVoice(ctx) }, stringResource(R.string.st_voice))
             Text(stringResource(R.string.app_name), color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 10.dp).weight(1f))
             Text(stringResource(levelRes(level)), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium,
@@ -280,4 +276,23 @@ fun JankStrip(values: List<Float>, modifier: Modifier = Modifier) {
                 androidx.compose.ui.geometry.Size((w - 1f).coerceAtLeast(1f), size.height))
         }
     }
+}
+
+/** The theme's icon (falls back to the app logo when the theme has none). */
+@Composable
+fun ThemeIcon(modifier: Modifier = Modifier, description: String? = null) {
+    val ic = themeImage("icon", 384)
+    if (ic != null) Image(ic, description, modifier, contentScale = ContentScale.Crop)
+    else Image(painterResource(R.drawable.logo), description, modifier, contentScale = ContentScale.Crop)
+}
+
+/** Plays one of the theme's voice lines, different from the last one when possible. */
+private var lastVoice = -1
+fun playRandomVoice(ctx: android.content.Context) {
+    val v = Themes.current?.voices().orEmpty()
+    if (v.isEmpty()) return
+    var i = (System.nanoTime() % v.size).toInt().let { if (it < 0) -it else it }
+    if (v.size > 1 && i == lastVoice) i = (i + 1) % v.size
+    lastVoice = i
+    Themes.playVoice(ctx, v[i].second)
 }

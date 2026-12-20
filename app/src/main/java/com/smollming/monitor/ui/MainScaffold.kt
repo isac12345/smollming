@@ -1,7 +1,5 @@
 package com.smollming.monitor.ui
 
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -46,8 +44,8 @@ fun MainScaffold() {
         bottomBar = { BottomTabs(tab, labels) { tab = it } }
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
-            run {
-                when (tab) {
+            ScreenSwitch(tab) { t ->
+                when (t) {
                     0 -> HomeScreen { tab = 3 }
                     1 -> FloatingScreen()
                     2 -> RecordsScreen()
@@ -67,7 +65,7 @@ private fun BottomTabs(tab: Int, labels: List<Int>, onSelect: (Int) -> Unit) {
             labels.forEachIndexed { i, l ->
                 val on = tab == i
                 Box(
-                    Modifier.weight(1f).clickable { onSelect(i) }.padding(vertical = 15.dp),
+                    Modifier.weight(1f).pressable { onSelect(i) }.padding(vertical = 15.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(

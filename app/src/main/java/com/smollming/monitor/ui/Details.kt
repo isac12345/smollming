@@ -1,7 +1,6 @@
 package com.smollming.monitor.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,7 +84,7 @@ fun MemoryDetail(s: Snapshot, onBack: () -> Unit) {
             KV(stringResource(R.string.mem_ratio), ratio)
         }
         TextButton(onClick = { more = !more }) { Text(stringResource(if (more) R.string.more_hide else R.string.more_show)) }
-        AnimatedVisibility(more) {
+        Appear(more) {
             Column {
                 if (m == null || (m.swaps.isEmpty() && m.vm.isEmpty() && m.info.isEmpty())) Text(none, color = muted)
                 m?.swaps?.forEach { sw ->
@@ -141,7 +139,7 @@ fun CpuDetail(s: Snapshot, onBack: () -> Unit) {
         }
         if (s.cpuEstimated) Note(stringResource(R.string.home_cpu_est))
         TechToggle(tech) { tech = !tech }
-        AnimatedVisibility(tech) {
+        Appear(tech) {
             Column {
                 s.caps.firstOrNull()?.governor?.let { KV(stringResource(R.string.det_gov), it) }
                 s.caps.forEach { c ->
@@ -168,7 +166,7 @@ fun GpuDetail(s: Snapshot, onBack: () -> Unit) {
         KV(stringResource(R.string.gpu_load), s.gpuPct?.let { (if (s.gpuEstimated) "~" else "") + "%.0f%%".format(it) } ?: stringResource(R.string.home_gpu_na))
         if (s.gpuEstimated) TSub(stringResource(R.string.gpu_est_note))
         TechToggle(tech) { tech = !tech }
-        AnimatedVisibility(tech) {
+        Appear(tech) {
             Column {
                 val mn = s.gpuMinMhz; val mx = s.gpuMaxMhz
                 KV(stringResource(R.string.det_min_max), if (mn != null && mx != null) "$mn / $mx MHz" else "N/A")

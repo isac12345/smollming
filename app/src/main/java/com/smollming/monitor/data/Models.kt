@@ -26,6 +26,16 @@ data class Snapshot(
     val fps: Float? = null,
     val frameMs: Float? = null,
     val jank: Int? = null,
+    /** Real-frame statistics, only present when per-frame times were measured. */
+    val fpsAvg: Float? = null,
+    val fpsLow1: Float? = null,
+    val fpsLow01: Float? = null,
+    val refreshHz: Float? = null,
+    val frameGraph: List<Float> = emptyList(),
+    val fpsGraph: List<Float> = emptyList(),
+    /** counter | latency | none: where the headline FPS came from. */
+    val fpsSource: String? = null,
+    val fpsIdle: Boolean = false,
     val fgPackage: String? = null,
     val fgLabel: String? = null,
     val procs: List<ProcLoad> = emptyList(),

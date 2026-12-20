@@ -10,7 +10,6 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,9 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -144,7 +141,7 @@ fun FloatingScreen() {
 
     fun change(on: Boolean, apply: () -> Unit) {
         if (on && !Settings.canDrawOverlays(ctx)) {
-            Toast.makeText(ctx, R.string.toast_need_overlay, Toast.LENGTH_LONG).show()
+            Notice.show(ctx.getString(R.string.toast_need_overlay))
             openOverlaySettings(ctx)
             return
         }
@@ -201,7 +198,7 @@ fun FloatingScreen() {
                 val shape = RoundedCornerShape(16.dp)
                 Column(
                     Modifier.clip(shape).border(2.dp, if (on) cs.primary else Color.Transparent, shape)
-                        .clickable { style = k; Prefs.ovStyle = k; MonitorService.sync(ctx) }.padding(4.dp),
+                        .pressable { style = k; Prefs.ovStyle = k; MonitorService.sync(ctx) }.padding(4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(Modifier.size(width = 112.dp, height = 108.dp).clip(RoundedCornerShape(12.dp)).background(stage).padding(10.dp)) {

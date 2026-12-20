@@ -17,6 +17,8 @@ import com.smollming.monitor.core.LocaleHelper
 import com.smollming.monitor.core.Prefs
 import com.smollming.monitor.ui.AppBackground
 import com.smollming.monitor.ui.MainScaffold
+import com.smollming.monitor.ui.NoticeHost
+import com.smollming.monitor.ui.SplashOverlay
 import com.smollming.monitor.ui.Onboarding
 import com.smollming.monitor.ui.SmollmingTheme
 
@@ -27,7 +29,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            SmollmingTheme { AppBackground { Root() } }
+            SmollmingTheme { AppBackground { Root(); NoticeHost(); SplashOverlay() } }
         }
     }
 

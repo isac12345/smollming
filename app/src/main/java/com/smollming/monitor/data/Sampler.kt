@@ -15,7 +15,12 @@ import com.smollming.monitor.core.rangeStr
 import kotlin.math.abs
 
 private class Cluster(val cores: List<Int>, val maxKhz: Int)
-private class FpsRes(val fps: Float, val frameMs: Float?, val jank: Int)
+private class FpsRes(
+    val fps: Float, val frameMs: Float?, val jank: Int,
+    val avg: Float? = null, val low1: Float? = null, val low01: Float? = null, val hz: Float? = null,
+    val graph: List<Float> = emptyList(), val hist: List<Float> = emptyList(),
+    val source: String? = null, val idle: Boolean = false
+)
 private class StatRec(val pid: Int, val comm: String, val ppid: Int, val ticks: Long, val core: Int)
 
 /**
@@ -199,17 +204,26 @@ class Sampler(private val ctx: Context) {
         // ---- Front app (from the shell snapshot), FPS, threads: Shizuku or Root only
         if (wantFg) parseFg(sec["FG"].orEmpty())
         var fps: Float? = null; var frameMs: Float? = null; var jank: Int? = null
+        var fx: FpsRes? = null
         var threads: List<ThreadLoad> = emptyList()
         val pkg = fgPkg
         if (priv && pkg != null && pkg != ctx.packageName) {
             if (n.fps) {
-                val r = sampleFps(ses, pkg, nowNs)
-                val good = r != null && r.fps > 0.5f
-                if (r != null && good) { heldFps = r; heldSeq = seq; heldPkg = pkg }
-                // A missing or zero reading right after a good one is almost always a hiccup: keep the last good value a few seconds.
-                val keep = heldFps?.takeIf { heldPkg == pkg && seq - heldSeq <= FPS_HOLD }
-                val use = if (good) r else (keep ?: r)
-                use?.let { fps = it.fps; frameMs = it.frameMs; jank = it.jank }
+                val dq = if (daemon != null && pkg.all { it.isLetterOrDigit() || it == '.' || it == '_' })
+                    daemon.query("FPS ${Prefs.fpsMethod} $pkg", 4500) else null
+                if (dq != null) {
+                    // The Rust daemon did all the math (counter, frame times, 1% / 0.1% low, hold on hiccups).
+                    fx = parseFpsSection(parseSections(dq)["FPS"].orEmpty())
+                    fx?.let { fps = it.fps.takeIf { f -> f > 0f || it.idle }; frameMs = it.frameMs; jank = it.jank }
+                } else {
+                    // Fallback without the daemon: same shell commands as before, transparent to the user.
+                    val r = sampleFps(ses, pkg, nowNs)
+                    val good = r != null && r.fps > 0.5f
+                    if (r != null && good) { heldFps = r; heldSeq = seq; heldPkg = pkg }
+                    val keep = heldFps?.takeIf { heldPkg == pkg && seq - heldSeq <= FPS_HOLD }
+                    val use = if (good) r else (keep ?: r)
+                    use?.let { fps = it.fps; frameMs = it.frameMs; jank = it.jank }
+                }
             }
             if (n.threads && fgPid > 0) threads = sampleThreads(ses, fgPid, nowNs)
         }
@@ -227,6 +241,8 @@ class Sampler(private val ctx: Context) {
             gpuPct = gpuPct, gpuMhz = gpuMhz, gpuEstimated = gpuEst,
             powerW = lastPower, charging = charging, battPct = pct, battTempC = battTemp, socTempC = lastSoc,
             fps = fps, frameMs = frameMs, jank = jank,
+            fpsAvg = fx?.avg, fpsLow1 = fx?.low1, fpsLow01 = fx?.low01, refreshHz = fx?.hz,
+            frameGraph = fx?.graph.orEmpty(), fpsGraph = fx?.hist.orEmpty(), fpsSource = fx?.source, fpsIdle = fx?.idle == true,
             fgPackage = if (priv) fgPkg else null, fgLabel = if (priv) fgPkg?.let { labelFor(it) } else null,
             procs = if (n.procs) lastProcs else emptyList(), threads = threads,
             coreLoads = coreLoads, caps = caps, gpuMinMhz = gMin, gpuMaxMhz = gMax, engine = lastEngine
@@ -419,6 +435,22 @@ class Sampler(private val ctx: Context) {
             }
         }
         return r
+    }
+
+    /** Reads the `@@FPS` section written by smollmingd. Missing keys stay null: nothing is invented. */
+    private fun parseFpsSection(lines: List<String>): FpsRes? {
+        val kv = HashMap<String, String>()
+        for (l in lines) { val i = l.indexOf(' '); if (i > 0) kv[l.substring(0, i)] = l.substring(i + 1) else if (l.isNotBlank()) kv[l.trim()] = "" }
+        if (kv.containsKey("ERR") || kv.containsKey("OFF")) return null
+        fun f(k: String) = kv[k]?.trim()?.toFloatOrNull()?.takeIf { it.isFinite() }
+        fun series(k: String) = kv[k]?.trim()?.split(' ')?.mapNotNull { it.toFloatOrNull() }.orEmpty()
+        val idle = kv.containsKey("IDLE")
+        val fps = f("FPS") ?: (if (idle) 0f else return null)
+        return FpsRes(
+            fps, f("FT"), (kv["JANK"]?.trim()?.toIntOrNull() ?: 0),
+            avg = f("AVG"), low1 = f("L1"), low01 = f("L01"), hz = f("HZ"),
+            graph = series("GRAPH"), hist = series("HIST"), source = kv["SRC"]?.trim(), idle = idle
+        )
     }
 
     private fun sampleCounter(ses: ShellSession, nowNs: Long): FpsRes? {

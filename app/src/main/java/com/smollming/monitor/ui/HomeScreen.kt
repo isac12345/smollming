@@ -1,10 +1,5 @@
 package com.smollming.monitor.ui
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -53,11 +47,7 @@ fun HomeScreen(onSetup: () -> Unit) {
         Monitor.need("home", Needs(engine = true, caps = detail == "cpu" || detail == "gpu"))
     }
     DisposableEffect(Unit) { onDispose { Monitor.need("home", null) } }
-    AnimatedContent(
-        targetState = detail,
-        transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(90)) },
-        label = "home"
-    ) { d ->
+    ScreenSwitch(detail) { d ->
         val back = { detail = null }
         when (d) {
             null -> HomeMain(s, acc.level, last, { detail = it }, onSetup)

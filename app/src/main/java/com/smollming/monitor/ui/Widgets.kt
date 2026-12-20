@@ -46,7 +46,7 @@ fun Segmented(options: List<Pair<String, String>>, selected: String, onSelect: (
             Box(
                 Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
                     .background(if (on) cs.surface else Color.Transparent)
-                    .clickable { onSelect(v) }.padding(vertical = 8.dp),
+                    .pressable { onSelect(v) }.padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(l, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,

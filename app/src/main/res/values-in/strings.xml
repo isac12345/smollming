@@ -246,4 +246,13 @@
     <string name="rec_stutters_n">%1$d patah-patah</string>
     <string name="na">N/A</string>
     <string name="gpu_est_note">Perkiraan dari kecepatan GPU. HP ini tidak punya file beban GPU.</string>
+    <string name="ov_frametime">Waktu frame</string>
+    <string name="ov_low1">1% low</string>
+    <string name="ov_low01">0.1% low</string>
+    <string name="ov_avg">FPS rata-rata</string>
+    <string name="ov_hz">Refresh</string>
+    <string name="st_character">Karakter</string>
+    <string name="st_credits">Kredit</string>
+    <string name="st_voice">Suara</string>
+    <string name="st_credits_hide">Sembunyikan kredit</string>
 </resources>

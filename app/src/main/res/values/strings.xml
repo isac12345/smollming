@@ -246,4 +246,13 @@
     <string name="rec_stutters_n">%1$d stutters</string>
     <string name="na">N/A</string>
     <string name="gpu_est_note">Estimated from the GPU speed. This phone has no GPU load file.</string>
+    <string name="ov_frametime">Frame time</string>
+    <string name="ov_low1">1% low</string>
+    <string name="ov_low01">0.1% low</string>
+    <string name="ov_avg">Avg FPS</string>
+    <string name="ov_hz">Refresh</string>
+    <string name="st_character">Character</string>
+    <string name="st_credits">Credits</string>
+    <string name="st_voice">Voice</string>
+    <string name="st_credits_hide">Hide credits</string>
 </resources>

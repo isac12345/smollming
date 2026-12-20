@@ -1,14 +1,121 @@
 package com.smollming.monitor.ui
 
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.media.MediaPlayer
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import com.smollming.monitor.core.Prefs
 import com.smollming.monitor.core.UiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.Properties
 
-/** One accent colour, neutral surfaces. */
+/**
+ * A character theme: the folder `assets/themes/<id>/` with a `theme.conf`. The schema is checked in CI by
+ * `smollming-core` (`theme::validate_dir`), so another repo can ship another folder and nothing else changes.
+ */
+class ThemeConf(val id: String, private val p: Properties) {
+    val name: String get() = p.getProperty("name") ?: id
+    val character: String get() = p.getProperty("character") ?: name
+    fun file(key: String): String? = p.getProperty(key)
+    fun color(key: String, fallback: Long): Color {
+        val v = p.getProperty(key)?.trim()?.removePrefix("#") ?: return Color(fallback)
+        val n = v.toLongOrNull(16) ?: return Color(fallback)
+        return Color(if (v.length <= 6) 0xFF000000 or n else n)
+    }
+    /** `voice.<name>` entries, sorted by name. */
+    fun voices(): List<Pair<String, String>> =
+        p.stringPropertyNames().filter { it.startsWith("voice.") }.sorted().map { it.removePrefix("voice.") to p.getProperty(it) }
+}
+
+object Themes {
+    const val DEFAULT = "suoming"
+    var current by mutableStateOf<ThemeConf?>(null)
+        private set
+
+    fun list(ctx: Context): List<ThemeConf> =
+        (ctx.assets.list("themes") ?: emptyArray()).mapNotNull { runCatching { read(ctx, it) }.getOrNull() }
+
+    private fun read(ctx: Context, id: String): ThemeConf {
+        val p = Properties()
+        ctx.assets.open("themes/$id/theme.conf").use { p.load(it.reader(Charsets.UTF_8)) }
+        return ThemeConf(id, p)
+    }
+
+    fun load(ctx: Context) {
+        current = runCatching { read(ctx, Prefs.themeId) }.getOrNull()
+            ?: runCatching { read(ctx, DEFAULT) }.getOrNull()
+            ?: list(ctx).firstOrNull()
+    }
+
+    fun select(ctx: Context, id: String) { Prefs.themeId = id; load(ctx) }
+
+    fun credits(ctx: Context): String {
+        val t = current ?: return ""
+        val f = t.file("credits") ?: return ""
+        return runCatching { ctx.assets.open("themes/${t.id}/$f").bufferedReader().use { it.readText() } }.getOrDefault("")
+    }
+
+    /** Decodes a theme image, scaled down so no image is larger than [maxSide] pixels. */
+    fun decode(ctx: Context, t: ThemeConf, key: String, maxSide: Int = 1280): ImageBitmap? {
+        val f = t.file(key) ?: return null
+        return runCatching {
+            val path = "themes/${t.id}/$f"
+            val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            ctx.assets.open(path).use { BitmapFactory.decodeStream(it, null, b) }
+            var ss = 1
+            while (maxOf(b.outWidth, b.outHeight) / (ss * 2) >= maxSide) ss *= 2
+            val o = BitmapFactory.Options().apply { inSampleSize = ss }
+            ctx.assets.open(path).use { BitmapFactory.decodeStream(it, null, o) }?.asImageBitmap()
+        }.getOrNull()
+    }
+
+    private var player: MediaPlayer? = null
+
+    /** Plays one voice line of the theme. One player at a time; it is released when the line ends. */
+    fun playVoice(ctx: Context, file: String) {
+        val t = current ?: return
+        runCatching {
+            player?.release()
+            val fd = ctx.assets.openFd("themes/${t.id}/$file")
+            val mp = MediaPlayer()
+            mp.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
+            fd.close()
+            mp.setOnCompletionListener { it.release(); if (player === it) player = null }
+            mp.setOnErrorListener { m, _, _ -> m.release(); if (player === m) player = null; true }
+            mp.setOnPreparedListener { it.start() }
+            mp.prepareAsync()
+            player = mp
+        }
+    }
+
+    fun stopVoice() { runCatching { player?.release() }; player = null }
+}
+
+/** A theme image, decoded once off the main thread. Null until ready (or when the theme has no such file). */
+@Composable
+fun themeImage(key: String, maxSide: Int = 1280): ImageBitmap? {
+    val ctx = LocalContext.current.applicationContext
+    val t = Themes.current ?: return null
+    val state by produceState<ImageBitmap?>(null, t.id, key) {
+        value = withContext(Dispatchers.IO) { Themes.decode(ctx, t, key, maxSide) }
+    }
+    return state
+}
+
+/** Colours come from the active theme; the neutral text and outline colours are shared by all themes. */
 @Composable
 fun SmollmingTheme(content: @Composable () -> Unit) {
     val dark = when (UiState.theme) {
@@ -16,18 +123,24 @@ fun SmollmingTheme(content: @Composable () -> Unit) {
         "light" -> false
         else -> isSystemInDarkTheme()
     }
-    val scheme = if (dark) darkColorScheme(
-        primary = Color(0xFFEF6A7E), onPrimary = Color(0xFF0B0E12), secondary = Color(0xFF3DBE8B),
-        background = Color(0xFF0B0E12), onBackground = Color(0xFFECEFF3),
-        surface = Color(0xFF181D24), onSurface = Color(0xFFECEFF3),
-        surfaceVariant = Color(0xFF232A33), onSurfaceVariant = Color(0xFF8B95A1),
-        outlineVariant = Color(0x1AFFFFFF)
-    ) else lightColorScheme(
-        primary = Color(0xFFD9485F), onPrimary = Color.White, secondary = Color(0xFF2FAE7C),
-        background = Color(0xFFF2F3F5), onBackground = Color(0xFF14181D),
-        surface = Color.White, onSurface = Color(0xFF14181D),
-        surfaceVariant = Color(0xFFE3E6EA), onSurfaceVariant = Color(0xFF6A7480),
-        outlineVariant = Color(0x1A14181D)
-    )
+    val t = Themes.current
+    // Every colour comes from the theme's theme.conf (keys are required by the schema, checked in CI).
+    // Without any theme at all the Material defaults apply.
+    fun c(k: String): Color = t!!.color(k, 0xFF000000)
+    val scheme = when {
+        t == null -> if (dark) darkColorScheme() else lightColorScheme()
+        dark -> darkColorScheme(
+            primary = c("accent_dark"), onPrimary = c("on_accent_dark"), secondary = c("secondary_dark"),
+            background = c("bg_dark"), onBackground = c("text_dark"),
+            surface = c("surface_dark"), onSurface = c("text_dark"),
+            surfaceVariant = c("variant_dark"), onSurfaceVariant = c("muted_dark"), outlineVariant = c("outline_dark")
+        )
+        else -> lightColorScheme(
+            primary = c("accent"), onPrimary = c("on_accent"), secondary = c("secondary"),
+            background = c("bg_light"), onBackground = c("text_light"),
+            surface = c("surface_light"), onSurface = c("text_light"),
+            surfaceVariant = c("variant_light"), onSurfaceVariant = c("muted_light"), outlineVariant = c("outline_light")
+        )
+    }
     MaterialTheme(colorScheme = scheme, content = content)
 }

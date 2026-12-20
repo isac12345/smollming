@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "smollming-core",
     "smollmingd",
+    "smollming-jni",
 ]
 
 [profile.release]

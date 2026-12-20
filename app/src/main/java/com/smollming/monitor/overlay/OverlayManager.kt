@@ -13,13 +13,17 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.Display
 import android.view.Gravity
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.TextView
 import com.smollming.monitor.R
+import com.smollming.monitor.core.Curve
+import com.smollming.monitor.core.Native
 import com.smollming.monitor.core.Prefs
+import com.smollming.monitor.core.Tok
 import com.smollming.monitor.data.Monitor
 import com.smollming.monitor.data.RecState
 import com.smollming.monitor.data.Snapshot
@@ -226,7 +230,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
             panel.sizeSp = Prefs.ovTextSize.toFloat(); panel.opacity = Prefs.ovOpacity
             panel.recLabel = ctx.getString(R.string.ov_rec_btn)
             applyVisibility()
-            if (!mainOn) { try { wm.addView(panel, mainLp); mainOn = true } catch (_: Exception) {} }
+            if (!mainOn) { try { wm.addView(panel, mainLp); mainOn = true; animatePanel(panel, true) } catch (_: Exception) {} }
             lastSnap?.let { render(it, lastRec) }
         } else if (mainOn) {
             try { wm.removeView(panel) } catch (_: Exception) {}
@@ -305,7 +309,31 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         } else {
             if (panel.hitRec(e.x, e.y)) Monitor.toggleRecord() else mode = Mode.FPS
         }
+        animatePanel(panel, false)
         lastSnap?.let { render(it, Monitor.recording.value) }
+    }
+
+    /**
+     * Short pop on show and on a mode change. Runs on the Choreographer with Rust easing, so it works with
+     * animator scale 0, and it stops by itself after [Tok.PANEL_MS]: no loop, no cost while idle.
+     */
+    private fun animatePanel(v: View, fromZero: Boolean) {
+        val dur = Native.token(Tok.PANEL_MS)
+        val start = System.nanoTime()
+        val a0 = if (fromZero) 0f else 0.75f
+        val s0 = if (fromZero) 0.88f else 0.94f
+        val cb = object : Choreographer.FrameCallback {
+            override fun doFrame(now: Long) {
+                val p = Native.progress(start, System.nanoTime(), dur)
+                val e = Native.ease(Curve.OUT_BACK, p)
+                v.alpha = a0 + (1f - a0) * Native.ease(Curve.OUT_CUBIC, p)
+                val sc = s0 + (1f - s0) * e
+                v.scaleX = sc; v.scaleY = sc
+                if (p < 1f) Choreographer.getInstance().postFrameCallback(this) else { v.alpha = 1f; v.scaleX = 1f; v.scaleY = 1f }
+            }
+        }
+        v.alpha = a0; v.scaleX = s0; v.scaleY = s0
+        Choreographer.getInstance().postFrameCallback(cb)
     }
 
     private companion object {

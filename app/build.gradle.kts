@@ -31,6 +31,8 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
     lint { abortOnError = false }
+    // Voice lines are opened with openFd, which needs them stored uncompressed.
+    androidResources { noCompress += listOf("ogg") }
     packaging {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
         jniLibs { useLegacyPackaging = true }

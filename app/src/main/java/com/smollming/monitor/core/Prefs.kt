@@ -32,6 +32,7 @@ object Prefs {
 
     var language by Pref("lang", "system")          // system | en | in
     var theme by Pref("theme", "system")            // system | light | dark
+    var themeId by Pref("theme_id", "suoming")      // folder in assets/themes
     var wallpaper by Pref("wallpaper", true)
     var accessMode by Pref("access", "basic")       // basic | shizuku | root
     var onboarded by Pref("onboarded", false)

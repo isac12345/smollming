@@ -112,3 +112,12 @@ this without a phone using fake sysfs trees:
 ```
 bash tools/test_gpu.sh
 ```
+
+## FPS accuracy (method and limits)
+
+- **Headline FPS** = SurfaceFlinger frame counter (`service call SurfaceFlinger 1013`), difference over real elapsed time, 32-bit wrap handled. It counts frames the whole screen composed, so on a phone running only the game it equals the game's FPS; with split screen or a video overlay it can be higher than the app's own rate.
+- **Frame time, average, 1% low, 0.1% low** come only from real per-frame present timestamps of the app layer (`dumpsys SurfaceFlinger --latency`). Definition: low = 1000 / mean frame time of the slowest 1% (0.1%) of frames in the last 60 s. Fewer than 100 frames (1000 for 0.1%) means the value is **not shown**, never a guess.
+- The latency dump holds 127 frames. At a high frame rate a slow poll can lose frames; the daemon detects that, restarts the run instead of showing a fake long frame, and reports `MISSED`.
+- A screen that draws nothing is reported as idle, not as 0 FPS. Light mode has no frame times, so those rows are hidden.
+- Without Shizuku or root the data is not readable: FPS is N/A and the app says so.
+- Check on your phone: `tools/fps_accuracy.sh <package>` (compares auto, detail and the system counter). Overlay cost: `tools/overlay_cost.sh off` and `tools/overlay_cost.sh on`.

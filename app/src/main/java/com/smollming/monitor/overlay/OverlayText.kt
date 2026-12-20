@@ -19,7 +19,17 @@ fun fpsText(s: Snapshot): String? = s.fps?.takeIf { it.isFinite() && it >= 0f }?
  * A row without any real data is left out instead of showing a placeholder.
  */
 fun panelRows(ctx: Context, s: Snapshot): List<PRow> {
-    val out = ArrayList<PRow>(5)
+    val out = ArrayList<PRow>(9)
+    // Real-frame numbers from the Rust daemon. A value that was not measured is left out, never shown as 0.
+    if (Prefs.showFps) {
+        s.frameMs?.takeIf { it > 0f && it.isFinite() }?.let {
+            out.add(PRow("ft", ctx.getString(R.string.ov_frametime), n1(it) + " ms", n1(it), (it / 33.3f * 100f).coerceIn(0f, 100f)))
+        }
+        s.fpsLow1?.let { out.add(PRow("l1", ctx.getString(R.string.ov_low1), n0(it) + " FPS", n0(it), (it / 120f * 100f).coerceIn(0f, 100f))) }
+        s.fpsLow01?.let { out.add(PRow("l01", ctx.getString(R.string.ov_low01), n0(it) + " FPS", n0(it), (it / 120f * 100f).coerceIn(0f, 100f))) }
+        s.fpsAvg?.let { out.add(PRow("avg", ctx.getString(R.string.ov_avg), n0(it) + " FPS", n0(it), (it / 120f * 100f).coerceIn(0f, 100f))) }
+        s.refreshHz?.let { out.add(PRow("hz", ctx.getString(R.string.ov_hz), n0(it) + " Hz", n0(it), -1f)) }
+    }
     if (Prefs.showCpu) {
         val mhz = s.clusters.maxOfOrNull { it.freqMhz ?: 0 }?.takeIf { it > 0 }
         val p = s.cpuPct
