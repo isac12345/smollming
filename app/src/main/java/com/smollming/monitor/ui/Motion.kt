@@ -252,7 +252,7 @@ fun SplashOverlay() {
         gone = true
     }
     if (gone) return
-    val img = themeImage("splash", 1600)
+    val img = themeImage("splash", 1080, opaque = true)
     val bg = MaterialTheme.colorScheme.background
     Box(
         Modifier.fillMaxSize().graphicsLayer {

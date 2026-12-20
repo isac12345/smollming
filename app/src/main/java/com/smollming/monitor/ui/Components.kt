@@ -66,7 +66,7 @@ fun AppBackground(content: @Composable BoxScope.() -> Unit) {
     val bg = MaterialTheme.colorScheme.background
     Box(Modifier.fillMaxSize().background(bg)) {
         if (UiState.wallpaper) {
-            val wp = themeImage("wallpaper", 1280)
+            val wp = themeImage("wallpaper", 720, opaque = true)
             if (wp != null) Image(wp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.16f)
             else Image(painterResource(R.drawable.wallpaper), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.11f)
         }
@@ -246,7 +246,7 @@ fun TextTabs(options: List<Pair<String, String>>, selected: String, onSelect: (S
 fun Banner(level: Level) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     Box(Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(20.dp))) {
-        val hdr = themeImage("header", 1280)
+        val hdr = themeImage("header", 960)
         if (hdr != null) Image(hdr, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
         else Image(painterResource(R.drawable.banner), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3080A0E)))))

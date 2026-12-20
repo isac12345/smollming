@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -16,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import com.smollming.monitor.core.AppState
 import com.smollming.monitor.core.Prefs
 import com.smollming.monitor.core.UiState
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +73,7 @@ object Themes {
     }
 
     /** Decodes a theme image, scaled down so no image is larger than [maxSide] pixels. */
-    fun decode(ctx: Context, t: ThemeConf, key: String, maxSide: Int = 1280): ImageBitmap? {
+    fun decode(ctx: Context, t: ThemeConf, key: String, maxSide: Int = 1280, opaque: Boolean = false): ImageBitmap? {
         val f = t.file(key) ?: return null
         return runCatching {
             val path = "themes/${t.id}/$f"
@@ -79,7 +81,11 @@ object Themes {
             ctx.assets.open(path).use { BitmapFactory.decodeStream(it, null, b) }
             var ss = 1
             while (maxOf(b.outWidth, b.outHeight) / (ss * 2) >= maxSide) ss *= 2
-            val o = BitmapFactory.Options().apply { inSampleSize = ss }
+            val o = BitmapFactory.Options().apply {
+                inSampleSize = ss
+                // Opaque pictures (wallpaper, splash) need no alpha channel: half the memory.
+                if (opaque) inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+            }
             ctx.assets.open(path).use { BitmapFactory.decodeStream(it, null, o) }?.asImageBitmap()
         }.getOrNull()
     }
@@ -137,11 +143,14 @@ object Themes {
 
 /** A theme image, decoded once off the main thread. Null until ready (or when the theme has no such file). */
 @Composable
-fun themeImage(key: String, maxSide: Int = 1280): ImageBitmap? {
+fun themeImage(key: String, maxSide: Int = 1280, opaque: Boolean = false): ImageBitmap? {
     val ctx = LocalContext.current.applicationContext
     val t = Themes.current ?: return null
-    val state by produceState<ImageBitmap?>(null, t.id, key) {
-        value = withContext(Dispatchers.IO) { Themes.decode(ctx, t, key, maxSide) }
+    // Pictures are only held while the app is on screen; in the background the bitmap is dropped and decoded
+    // again (at display size) when the app comes back.
+    val visible by AppState.uiVisible.collectAsState()
+    val state by produceState<ImageBitmap?>(null, t.id, key, visible) {
+        value = if (visible) withContext(Dispatchers.IO) { Themes.decode(ctx, t, key, maxSide, opaque) } else null
     }
     return state
 }
