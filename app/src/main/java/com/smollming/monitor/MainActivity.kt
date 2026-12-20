@@ -21,6 +21,7 @@ import com.smollming.monitor.ui.NoticeHost
 import com.smollming.monitor.ui.SplashOverlay
 import com.smollming.monitor.ui.Onboarding
 import com.smollming.monitor.ui.SmollmingTheme
+import com.smollming.monitor.ui.Themes
 
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) { super.attachBaseContext(LocaleHelper.wrap(newBase)) }
@@ -34,6 +35,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStart() { super.onStart(); AppState.uiVisible.value = true; MonitorService.ensure(this) }
+    override fun onDestroy() { Themes.stopVoice(); super.onDestroy() }
     override fun onStop() { AppState.uiVisible.value = false; super.onStop() }
 
     override fun onResume() {

@@ -214,7 +214,8 @@ class Sampler(private val ctx: Context) {
                 if (dq != null) {
                     // The Rust daemon did all the math (counter, frame times, 1% / 0.1% low, hold on hiccups).
                     fx = parseFpsSection(parseSections(dq)["FPS"].orEmpty())
-                    fx?.let { fps = it.fps.takeIf { f -> f > 0f || it.idle }; frameMs = it.frameMs; jank = it.jank }
+                    // Idle (nothing drawn) is reported as such, never as a stale or made-up number.
+                    fx?.let { fps = if (it.idle) null else it.fps; frameMs = it.frameMs; jank = it.jank }
                 } else {
                     // Fallback without the daemon: same shell commands as before, transparent to the user.
                     val r = sampleFps(ses, pkg, nowNs)

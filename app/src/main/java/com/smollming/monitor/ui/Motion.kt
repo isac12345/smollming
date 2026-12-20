@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.semantics.contentDescription
@@ -54,6 +55,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import com.smollming.monitor.core.Curve
 import com.smollming.monitor.core.Native
 import com.smollming.monitor.core.Tok
@@ -273,20 +275,48 @@ fun SplashOverlay() {
 
 // ---------------------------------------------------------------- buttons (press animation on our own clock)
 
+/** Whether app buttons and chips play the theme's tap sound. Screens that should stay quiet (Settings) turn it off. */
+val LocalButtonSound = androidx.compose.runtime.compositionLocalOf { true }
+
+/** Smallest touch target, in dp. */
+private const val MIN_TOUCH = 48
+
+/**
+ * A pill button. The touch target is at least [MIN_TOUCH] dp tall. With [slim] the drawn pill stays compact and
+ * only the invisible touch area grows (chips); otherwise the pill itself is that tall (buttons).
+ */
 @Composable
 private fun PillBox(
     onClick: () -> Unit, modifier: Modifier, bg: Color, border: Color?, content: Color,
-    padH: Int, padV: Int, body: @Composable RowScope.() -> Unit
+    padH: Int, padV: Int, slim: Boolean = false, body: @Composable RowScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(50)
-    var m = modifier.background(bg, shape)
+    val ctx = LocalContext.current
+    val sound = LocalButtonSound.current
+    val click = { if (sound) Themes.playSfx(ctx, "button_tap"); onClick() }
+    var m = Modifier.background(bg, shape)
     if (border != null) m = m.border(1.dp, border, shape)
-    Row(
-        m.then(Modifier.pressable(onClick = onClick)).padding(horizontal = padH.dp, vertical = padV.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center
-    ) {
-        CompositionLocalProvider(LocalContentColor provides content) {
-            ProvideTextStyle(MaterialTheme.typography.labelLarge) { body() }
+    val pill: @Composable () -> Unit = {
+        Row(
+            m.padding(horizontal = padH.dp, vertical = padV.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center
+        ) {
+            CompositionLocalProvider(LocalContentColor provides content) {
+                ProvideTextStyle(MaterialTheme.typography.labelLarge) { body() }
+            }
+        }
+    }
+    if (slim) {
+        Box(modifier.heightIn(min = MIN_TOUCH.dp).pressable(onClick = click), contentAlignment = Alignment.Center) { pill() }
+    } else {
+        Box(modifier.heightIn(min = MIN_TOUCH.dp).background(bg, shape).then(if (border != null) Modifier.border(1.dp, border, shape) else Modifier)
+            .pressable(onClick = click), contentAlignment = Alignment.Center) {
+            CompositionLocalProvider(LocalContentColor provides content) {
+                ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+                    Row(Modifier.padding(horizontal = padH.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center) { body() }
+                }
+            }
         }
     }
 }
@@ -311,7 +341,7 @@ fun FilterChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> 
         onClick, Modifier,
         if (selected) cs.primary.copy(alpha = 0.18f) else Color.Transparent,
         if (selected) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.4f),
-        if (selected) cs.onSurface else cs.onSurfaceVariant, 14, 8
+        if (selected) cs.onSurface else cs.onSurfaceVariant, 14, 8, slim = true
     ) { label() }
 }
 

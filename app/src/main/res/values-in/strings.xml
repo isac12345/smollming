@@ -253,6 +253,8 @@
     <string name="ov_hz">Refresh</string>
     <string name="st_character">Karakter</string>
     <string name="st_credits">Kredit</string>
+    <string name="st_sfx">Efek suara</string>
+    <string name="st_sfx_sub">Suara karakter singkat untuk panel, rekam, dan tombol. Senyap saat ponsel mode senyap atau getar.</string>
     <string name="st_voice">Suara</string>
     <string name="st_credits_hide">Sembunyikan kredit</string>
 </resources>

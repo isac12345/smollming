@@ -99,6 +99,104 @@ pub fn valid_package(pkg: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_')
 }
 
+/// Layers worth measuring for a package: every line of the best tier, in listing order.
+/// Tiers: `SurfaceView...(BLAST)` > `SurfaceView...` > `...(BLAST)` > anything else.
+/// Helper layers (`Background for`, `Bounds for`, `Dim`, splash screens) are never candidates.
+pub fn top_layers(list: &str) -> Vec<&str> {
+    let c: Vec<&str> = list
+        .lines()
+        .map(str::trim)
+        .filter(|l| {
+            !l.is_empty()
+                && !l.starts_with("Background for")
+                && !l.starts_with("Bounds for")
+                && !l.starts_with("Dim ")
+                && !l.contains("Splash Screen")
+        })
+        .collect();
+    let tier = |l: &str| -> u8 {
+        if l.starts_with("SurfaceView") && l.contains("BLAST") {
+            3
+        } else if l.starts_with("SurfaceView") {
+            2
+        } else if l.contains("BLAST") {
+            1
+        } else {
+            0
+        }
+    };
+    let best = c.iter().map(|l| tier(l)).max().unwrap_or(0);
+    c.into_iter().filter(|l| tier(l) == best).collect()
+}
+
+/// Among several candidate layers of the same app (multiple windows or surfaces), the one that is
+/// really drawing: most present timestamps first, then the newest one. `None` when nobody drew.
+pub fn most_active(dumps: &[&LatencyDump]) -> Option<usize> {
+    dumps
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| !d.present_ns.is_empty())
+        .max_by_key(|(_, d)| {
+            (
+                d.present_ns.len(),
+                d.present_ns.iter().copied().max().unwrap_or(0),
+            )
+        })
+        .map(|(i, _)| i)
+}
+
+/// Watches the SurfaceFlinger counter. Three failures in a row (the call errors or its reply cannot
+/// be read, as on Android 14 where service 1013 does not exist) switch it off for good, so a dead
+/// call is never spawned again.
+#[derive(Debug, Default)]
+pub struct CounterProbe {
+    fails: u32,
+    disabled: bool,
+}
+
+pub const COUNTER_MAX_FAILS: u32 = 3;
+
+impl CounterProbe {
+    pub fn usable(&self) -> bool {
+        !self.disabled
+    }
+
+    pub fn disabled(&self) -> bool {
+        self.disabled
+    }
+
+    pub fn record(&mut self, ok: bool) {
+        if ok {
+            self.fails = 0;
+        } else {
+            self.fails += 1;
+            if self.fails >= COUNTER_MAX_FAILS {
+                self.disabled = true;
+            }
+        }
+    }
+}
+
+/// Which FPS source a poll should read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wanted {
+    Auto,
+    Light,
+    Detail,
+}
+
+/// What to read this poll: `(counter, latency)`.
+/// - auto: both (counter for the headline, frames for frame time and lows); counter dropped once dead.
+/// - light: counter only; when the counter is dead (or just failed) the cheapest frame read replaces it.
+/// - detail: frames only.
+pub fn plan(mode: Wanted, counter_usable: bool, counter_failed_now: bool) -> (bool, bool) {
+    match mode {
+        Wanted::Auto => (counter_usable, true),
+        Wanted::Light => (counter_usable, !counter_usable || counter_failed_now),
+        Wanted::Detail => (false, true),
+    }
+}
+
 /// Frames of one app, with statistics over a sliding window.
 pub struct FrameTracker {
     frames: Ring<Frame>,
@@ -156,6 +254,18 @@ impl FrameTracker {
     /// Adds present timestamps (any order, repeats allowed). Returns how many were new frames.
     pub fn push_batch(&mut self, ts: &mut [u64]) -> usize {
         ts.sort_unstable();
+        // A new layer can start its own timeline far below ours (surface recreated). Treat a whole
+        // batch that is older than our newest frame by more than the idle gap as a new run, instead of
+        // ignoring every frame as "old" forever.
+        if self.last_ts != 0
+            && ts
+                .last()
+                .is_some_and(|n| n.saturating_add(IDLE_GAP_NS) < self.last_ts)
+        {
+            self.frames.clear();
+            self.last_ts = 0;
+            self.missed_polls = 0;
+        }
         // A full dump whose oldest frame is newer than our newest one means frames were lost
         // between two polls (very high frame rate, or a late poll). Those frames cannot be
         // timed, so the run restarts instead of showing one long fake frame.
@@ -543,6 +653,131 @@ mod tests {
             None
         );
         assert_eq!(parse_sf_counter("Error"), None);
+    }
+
+    #[test]
+    fn synthetic_30_60_120_streams() {
+        for fps in [30.0_f64, 60.0, 120.0] {
+            let mut t = FrameTracker::new(8192, 60);
+            let mut ts = run(fps, 127, 1_000_000_000);
+            t.push_batch(&mut ts);
+            let s = t.stats();
+            let want = fps as f32;
+            assert!(
+                (s.fps.unwrap() - want).abs() < want * 0.01,
+                "{fps}: {:?}",
+                s.fps
+            );
+            assert!((s.avg_fps.unwrap() - want).abs() < want * 0.01);
+            assert!((s.frametime_ms.unwrap() - 1000.0 / want).abs() < 0.1);
+            assert_eq!(s.jank, 0);
+            assert!(s.low1_fps.is_some(), "127 frames are enough for 1% low");
+        }
+    }
+
+    #[test]
+    fn layer_recreate_with_a_lower_clock_recovers() {
+        let mut t = FrameTracker::new(1024, 60);
+        let mut a = run(60.0, 60, 50_000_000_000);
+        t.push_batch(&mut a);
+        // surface recreated: its timeline restarts near zero
+        let mut b = run(60.0, 60, 1_000_000_000);
+        assert_eq!(t.push_batch(&mut b), 60);
+        let s = t.stats();
+        assert!((s.fps.unwrap() - 60.0).abs() < 1.0);
+        assert!(!s.idle);
+    }
+
+    #[test]
+    fn top_layers_keeps_every_window_of_the_best_tier() {
+        let list = "Background for SurfaceView[com.x/A](BLAST)#0\n\
+                    com.x/com.x.A#0\n\
+                    SurfaceView[com.x/com.x.A](BLAST)#0\n\
+                    SurfaceView[com.x/com.x.B](BLAST)#0\n\
+                    Splash Screen com.x#0\n\
+                    Bounds for - com.x/com.x.A#0\n";
+        assert_eq!(
+            top_layers(list),
+            vec![
+                "SurfaceView[com.x/com.x.A](BLAST)#0",
+                "SurfaceView[com.x/com.x.B](BLAST)#0"
+            ]
+        );
+        assert_eq!(top_layers("a#0\nb(BLAST)#0"), vec!["b(BLAST)#0"]);
+        assert_eq!(top_layers("a#0\nb#0"), vec!["a#0", "b#0"]);
+        assert!(top_layers("Dim x#0\n").is_empty());
+        assert!(top_layers("").is_empty());
+    }
+
+    #[test]
+    fn most_active_prefers_the_layer_that_draws() {
+        let quiet = LatencyDump {
+            refresh_ns: 16_666_666,
+            present_ns: vec![],
+        };
+        let few = LatencyDump {
+            refresh_ns: 16_666_666,
+            present_ns: vec![5, 6],
+        };
+        let many = LatencyDump {
+            refresh_ns: 16_666_666,
+            present_ns: vec![1, 2, 3, 4],
+        };
+        assert_eq!(most_active(&[&quiet, &few, &many]), Some(2));
+        assert_eq!(most_active(&[&quiet]), None);
+        assert_eq!(most_active(&[]), None);
+        let a = LatencyDump {
+            refresh_ns: 1,
+            present_ns: vec![1, 2],
+        };
+        let b = LatencyDump {
+            refresh_ns: 1,
+            present_ns: vec![8, 9],
+        };
+        assert_eq!(most_active(&[&a, &b]), Some(1), "same count: newest wins");
+    }
+
+    #[test]
+    fn counter_probe_gives_up_after_three_failures() {
+        let mut p = CounterProbe::default();
+        assert!(p.usable());
+        p.record(false);
+        p.record(false);
+        p.record(true); // a good read resets the streak
+        p.record(false);
+        p.record(false);
+        assert!(p.usable());
+        p.record(false);
+        assert!(p.disabled() && !p.usable());
+        p.record(true); // never comes back for this daemon lifetime
+        assert!(!p.usable());
+    }
+
+    #[test]
+    fn plan_per_mode() {
+        use Wanted::*;
+        assert_eq!(plan(Auto, true, false), (true, true));
+        assert_eq!(
+            plan(Auto, false, false),
+            (false, true),
+            "no dead call in auto"
+        );
+        assert_eq!(
+            plan(Light, true, false),
+            (true, false),
+            "light = counter only"
+        );
+        assert_eq!(
+            plan(Light, true, true),
+            (true, true),
+            "light reads frames when the counter just failed"
+        );
+        assert_eq!(
+            plan(Light, false, false),
+            (false, true),
+            "light falls back to frames on a dead counter"
+        );
+        assert_eq!(plan(Detail, true, false), (false, true));
     }
 
     #[test]

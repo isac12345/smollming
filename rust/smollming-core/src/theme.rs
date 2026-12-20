@@ -158,10 +158,23 @@ impl ThemeConf {
         v
     }
 
+    /// Every `sfx.<action>` entry as `(action, file)`, sorted by action. These are the short sounds the
+    /// app plays for its own actions; a theme without one simply stays silent for that action.
+    pub fn sfx(&self) -> Vec<(&str, &str)> {
+        let mut v: Vec<(&str, &str)> = self
+            .map
+            .iter()
+            .filter_map(|(k, f)| k.strip_prefix("sfx.").map(|n| (n, f.as_str())))
+            .collect();
+        v.sort();
+        v
+    }
+
     /// Files the theme points to, relative to its folder.
     pub fn files(&self) -> Vec<&str> {
         let mut out: Vec<&str> = FILE_KEYS.iter().filter_map(|k| self.get(k)).collect();
         out.extend(self.voices().into_iter().map(|(_, f)| f));
+        out.extend(self.sfx().into_iter().map(|(_, f)| f));
         out
     }
 }
@@ -221,6 +234,7 @@ header=h.webp
 icon=i.webp
 credits=CREDITS.txt
 voice.hello=voice/a.ogg
+sfx.button_tap=voice/b.ogg
 ";
 
     #[test]
@@ -229,7 +243,12 @@ voice.hello=voice/a.ogg
         assert_eq!(t.get("name"), Some("Demo"));
         assert_eq!(t.color("accent"), Some(0xFFA1_1017));
         assert_eq!(t.voices(), vec![("hello", "voice/a.ogg")]);
+        assert_eq!(t.sfx(), vec![("button_tap", "voice/b.ogg")]);
         assert!(t.files().contains(&"voice/a.ogg"));
+        assert!(
+            t.files().contains(&"voice/b.ogg"),
+            "sfx files are checked on disk too"
+        );
     }
 
     #[test]

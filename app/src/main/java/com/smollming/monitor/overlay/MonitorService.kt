@@ -1,5 +1,6 @@
 package com.smollming.monitor.overlay
 
+import com.smollming.monitor.ui.Themes
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -120,6 +121,7 @@ class MonitorService : Service() {
         userHidden = true
         applyNeeds()
         om.removeAll()
+        Themes.playSfx(this, "float_hide")
         Toast.makeText(this, R.string.ov_hidden, Toast.LENGTH_SHORT).show()
     }
 
@@ -132,6 +134,7 @@ class MonitorService : Service() {
         Monitor.need("service", null)
         try { unregisterReceiver(screenRx) } catch (_: Exception) {}
         if (::om.isInitialized) om.removeAll()
+        Themes.stopVoice()
         scope.cancel()
         super.onDestroy()
     }

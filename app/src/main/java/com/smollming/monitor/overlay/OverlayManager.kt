@@ -1,5 +1,6 @@
 package com.smollming.monitor.overlay
 
+import com.smollming.monitor.ui.Themes
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -224,17 +225,18 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     }
 
     /** Add or remove the windows to match the settings and re-apply their look. */
-    fun sync() {
+    fun sync(quiet: Boolean = false) {
         ensureProbe()
         if (Prefs.ovPanel) {
             panel.sizeSp = Prefs.ovTextSize.toFloat(); panel.opacity = Prefs.ovOpacity
             panel.recLabel = ctx.getString(R.string.ov_rec_btn)
             applyVisibility()
-            if (!mainOn) { try { wm.addView(panel, mainLp); mainOn = true; animatePanel(panel, true) } catch (_: Exception) {} }
+            if (!mainOn) { try { wm.addView(panel, mainLp); mainOn = true; animatePanel(panel, true); if (!quiet) Themes.playSfx(ctx, "float_show") } catch (_: Exception) {} }
             lastSnap?.let { render(it, lastRec) }
         } else if (mainOn) {
             try { wm.removeView(panel) } catch (_: Exception) {}
             mainOn = false
+            if (!quiet) Themes.playSfx(ctx, "float_hide")
         }
         if (Prefs.ovThread) {
             style(thrTv)
@@ -253,7 +255,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     }
 
     /** Called when the screen turns on or the phone is unlocked: some ROMs drop overlay windows, so add them again. */
-    fun reattach() { removeAll(); sync() }
+    fun reattach() { removeAll(); sync(quiet = true) }
 
     /** Some ROMs drop overlay windows silently. If a window we think is up is not attached, add it again. */
     fun ensureAttached() {
@@ -306,8 +308,9 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
             Monitor.toggleRecord(); mode = Mode.FPS
         } else if (mode == Mode.FPS) {
             mode = Mode.INFO
+            Themes.playSfx(ctx, "panel_mode")
         } else {
-            if (panel.hitRec(e.x, e.y)) Monitor.toggleRecord() else mode = Mode.FPS
+            if (panel.hitRec(e.x, e.y)) Monitor.toggleRecord() else { mode = Mode.FPS; Themes.playSfx(ctx, "float_tap") }
         }
         animatePanel(panel, false)
         lastSnap?.let { render(it, Monitor.recording.value) }

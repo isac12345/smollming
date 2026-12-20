@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -103,7 +104,10 @@ fun AccessPanel() {
 @Composable
 fun SettingsScreen() {
     var device by rememberSaveable { mutableStateOf(false) }
-    ScreenSwitch(device) { d -> if (d) DeviceScreen { device = false } else SettingsMain { device = true } }
+    // Settings stays quiet: no button sounds here (the sound switch itself is the only audio control).
+    CompositionLocalProvider(LocalButtonSound provides false) {
+        ScreenSwitch(device) { d -> if (d) DeviceScreen { device = false } else SettingsMain { device = true } }
+    }
 }
 
 @Composable
@@ -253,13 +257,9 @@ private fun AboutTheme() {
     } else {
         KV(stringResource(R.string.st_character), cur.name)
     }
-    val voices = cur.voices()
-    if (voices.isNotEmpty()) {
-        Gap(4)
-        Text(stringResource(R.string.st_voice), fontSize = 12.sp, color = muted)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            voices.forEach { (n, f) -> OutlinedButton(onClick = { Themes.playVoice(ctx, f) }) { Text(n.replaceFirstChar { it.uppercase() }) } }
-        }
+    var sfx by remember { mutableStateOf(Prefs.sfx) }
+    SwitchRow(stringResource(R.string.st_sfx), stringResource(R.string.st_sfx_sub), checked = sfx, divider = false) {
+        sfx = it; Prefs.sfx = it
     }
     TextButton(onClick = { showCredits = !showCredits }) {
         Text(stringResource(if (showCredits) R.string.st_credits_hide else R.string.st_credits))

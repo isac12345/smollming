@@ -34,6 +34,8 @@ object Prefs {
     var theme by Pref("theme", "system")            // system | light | dark
     var themeId by Pref("theme_id", "suoming")      // folder in assets/themes
     var wallpaper by Pref("wallpaper", true)
+    /** Short theme sounds for app actions (panel show/hide, recording, buttons). */
+    var sfx by Pref("sfx", true)
     var accessMode by Pref("access", "basic")       // basic | shizuku | root
     var onboarded by Pref("onboarded", false)
     var intervalMs by Pref("interval", 2000)

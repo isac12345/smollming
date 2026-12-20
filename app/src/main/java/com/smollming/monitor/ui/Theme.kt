@@ -38,6 +38,8 @@ class ThemeConf(val id: String, private val p: Properties) {
     /** `voice.<name>` entries, sorted by name. */
     fun voices(): List<Pair<String, String>> =
         p.stringPropertyNames().filter { it.startsWith("voice.") }.sorted().map { it.removePrefix("voice.") to p.getProperty(it) }
+    /** File of the short sound for an app action (`sfx.<action>`), or null when the theme has none. */
+    fun sfx(action: String): String? = p.getProperty("sfx.$action")
 }
 
 object Themes {
@@ -83,14 +85,40 @@ object Themes {
     }
 
     private var player: MediaPlayer? = null
+    private var playerSince = 0L
+    private const val STUCK_MS = 60_000L
 
-    /** Plays one voice line of the theme. One player at a time; it is released when the line ends. */
+    /** Plays the theme's sound for an app action (`sfx.<action>`) when sounds are on and the ringer is normal. */
+    fun playSfx(ctx: Context, action: String) {
+        if (!Prefs.sfx) return
+        val f = current?.sfx(action) ?: return
+        playVoice(ctx, f)
+    }
+
+    /**
+     * Plays one voice line of the theme. One player at a time and a line is never cut: while one is still
+     * playing the new request is dropped. The player is released when the line ends or fails; the time
+     * limit only guards against a player that never reports back.
+     */
+    @Synchronized
     fun playVoice(ctx: Context, file: String) {
         val t = current ?: return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (player != null) {
+            if (now - playerSince < STUCK_MS) return
+            stopVoice()
+        }
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+        if (am != null && am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL) return
         runCatching {
-            player?.release()
             val fd = ctx.assets.openFd("themes/${t.id}/$file")
             val mp = MediaPlayer()
+            mp.setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
             mp.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
             fd.close()
             mp.setOnCompletionListener { it.release(); if (player === it) player = null }
@@ -98,9 +126,12 @@ object Themes {
             mp.setOnPreparedListener { it.start() }
             mp.prepareAsync()
             player = mp
-        }
+            playerSince = now
+        }.onFailure { stopVoice() }
     }
 
+    /** Stops and releases the player; called when the service or the app goes away. */
+    @Synchronized
     fun stopVoice() { runCatching { player?.release() }; player = null }
 }
 

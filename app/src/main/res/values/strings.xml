@@ -253,6 +253,8 @@
     <string name="ov_hz">Refresh</string>
     <string name="st_character">Character</string>
     <string name="st_credits">Credits</string>
+    <string name="st_sfx">Sound effects</string>
+    <string name="st_sfx_sub">Short character voice lines for panel, recording and buttons. Silent when the phone is on silent or vibrate.</string>
     <string name="st_voice">Voice</string>
     <string name="st_credits_hide">Hide credits</string>
 </resources>
