@@ -248,14 +248,13 @@ fun TextTabs(options: List<Pair<String, String>>, selected: String, onSelect: (S
 /** Header image with the app name and the current access mode. No slogan. */
 @Composable
 fun Banner(level: Level) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
     Box(Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(20.dp))) {
         val hdr = themeImage("header", 960)
         if (hdr != null) Image(hdr, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
         else Image(painterResource(R.drawable.banner), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3080A0E)))))
         Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            ThemeIcon(Modifier.size(34.dp).clip(CircleShape).pressable { playRandomVoice(ctx) }, stringResource(R.string.st_voice))
+            ThemeIcon(Modifier.size(34.dp).clip(CircleShape), stringResource(R.string.st_voice))
             Text(stringResource(R.string.app_name), color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 10.dp).weight(1f))
             Text(stringResource(levelRes(level)), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium,
@@ -288,15 +287,4 @@ fun ThemeIcon(modifier: Modifier = Modifier, description: String? = null) {
     val ic = themeImage("icon", 384)
     if (ic != null) Image(ic, description, modifier, contentScale = ContentScale.Crop)
     else Image(painterResource(R.drawable.logo), description, modifier, contentScale = ContentScale.Crop)
-}
-
-/** Plays one of the theme's voice lines, different from the last one when possible. */
-private var lastVoice = -1
-fun playRandomVoice(ctx: android.content.Context) {
-    val v = Themes.current?.voices().orEmpty()
-    if (v.isEmpty()) return
-    var i = (System.nanoTime() % v.size).toInt().let { if (it < 0) -it else it }
-    if (v.size > 1 && i == lastVoice) i = (i + 1) % v.size
-    lastVoice = i
-    Themes.playVoice(ctx, v[i].second)
 }

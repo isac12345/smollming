@@ -98,7 +98,10 @@ fun Modifier.pressable(
 ): Modifier = composed {
     // The tap handler below lives across recompositions; it must always call the newest onClick
     // (a captured old one would keep sending stale values, e.g. a switch that only flips once).
-    val currentClick by rememberUpdatedState(onClick)
+    val latestClick by rememberUpdatedState(onClick)
+    val ctx = LocalContext.current
+    val sound = LocalButtonSound.current
+    val currentClick = { if (sound) Themes.playSfx(ctx, "button_tap"); latestClick() }
     var pressed by remember { mutableStateOf(false) }
     val scale = rememberClockFloat(if (pressed) Native.token(Tok.PRESS_SCALE) else 1f, Native.token(Tok.TAP_MS))
     val ripple = remember { mutableFloatStateOf(1f) }
@@ -295,9 +298,6 @@ private fun PillBox(
     padH: Int, padV: Int, slim: Boolean = false, body: @Composable RowScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(50)
-    val ctx = LocalContext.current
-    val sound = LocalButtonSound.current
-    val click = { if (sound) Themes.playSfx(ctx, "button_tap"); onClick() }
     var m = Modifier.background(bg, shape)
     if (border != null) m = m.border(1.dp, border, shape)
     val pill: @Composable () -> Unit = {
@@ -311,10 +311,10 @@ private fun PillBox(
         }
     }
     if (slim) {
-        Box(modifier.heightIn(min = MIN_TOUCH.dp).pressable(onClick = click), contentAlignment = Alignment.Center) { pill() }
+        Box(modifier.heightIn(min = MIN_TOUCH.dp).pressable(onClick = onClick), contentAlignment = Alignment.Center) { pill() }
     } else {
         Box(modifier.heightIn(min = MIN_TOUCH.dp).background(bg, shape).then(if (border != null) Modifier.border(1.dp, border, shape) else Modifier)
-            .pressable(onClick = click), contentAlignment = Alignment.Center) {
+            .pressable(onClick = onClick), contentAlignment = Alignment.Center) {
             CompositionLocalProvider(LocalContentColor provides content) {
                 ProvideTextStyle(MaterialTheme.typography.labelLarge) {
                     Row(Modifier.padding(horizontal = padH.dp), verticalAlignment = Alignment.CenterVertically,
