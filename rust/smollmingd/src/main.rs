@@ -486,6 +486,13 @@ fn handle_cmd(cmd: &str, ctx: &mut Ctx, out: &mut impl Write) -> io::Result<bool
             out.write_all(END_MARK.as_bytes())?;
             out.flush()?;
         }
+        "REC" => {
+            // Collect every frame time of a recording (1) or stop doing so (0).
+            ctx.fps.session_on(arg.trim() == "1");
+            out.write_all(b"@@REC\n")?;
+            out.write_all(END_MARK.as_bytes())?;
+            out.flush()?;
+        }
         "QUIT" => return Ok(false),
         _ => {
             out.write_all(b"ERR unknown\n")?;

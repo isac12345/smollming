@@ -141,10 +141,9 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
      * A small read-only text window next to the main panel (busiest threads, temperatures, busiest apps).
      * Same rules as the main panel: own saved position, hidden while Smollming is open, re-added when a ROM drops it.
      */
-    private inner class TextPanel(val key: String, defY: Int, val enabled: () -> Boolean, val text: (Snapshot) -> String) {
+    private inner class TextPanel(val key: String, val idx: Int, val enabled: () -> Boolean, val text: (Snapshot) -> String) {
         val tv = TextView(ctx)
-        val lp = params(key, dp(8), defY)
-        val defaultY = defY
+        val lp = params(key, defX(idx), defY(idx))
         var on = false
         fun attach() { attachTouch(tv, lp, key) { } }
         fun sync() {
@@ -162,10 +161,16 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         fun lost() = enabled() && on && !tv.isAttachedToWindow
     }
 
+    // Default spots of the text panels so no two start on top of each other: in portrait they are stacked
+    // below the main panel, in landscape (little height) they sit side by side.
+    private fun landscape() = screen().let { it[0] > it[1] }
+    private fun defX(i: Int) = if (landscape()) dp(8) + i * dp(150) else dp(8)
+    private fun defY(i: Int) = if (landscape()) dp(130) else dp(210) + i * dp(120)
+
     private val extras = listOf(
-        TextPanel("thread", dp(300), { Prefs.ovThread }) { threadPanelText(ctx, it) },
-        TextPanel("temp", dp(420), { Prefs.ovTemp }) { tempPanelText(ctx, it) },
-        TextPanel("proc", dp(540), { Prefs.ovProc }) { procPanelText(ctx, it) }
+        TextPanel("thread", 0, { Prefs.ovThread }) { threadPanelText(ctx, it) },
+        TextPanel("temp", 1, { Prefs.ovTemp }) { tempPanelText(ctx, it) },
+        TextPanel("proc", 2, { Prefs.ovProc }) { procPanelText(ctx, it) }
     )
 
     init {
@@ -287,8 +292,11 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
 
     /** Called after a rotation: use the position saved for the new orientation, kept inside the screen. */
     fun onRotate() {
+        // The probe window still has the old size until the system lays it out again; take the size from the
+        // system now so the saved position of the NEW orientation is picked and clamped (the probe corrects it later).
+        probeW = 0; probeH = 0
         moveToSaved(panel, mainLp, mainOn, "panel", dp(8), dp(90))
-        extras.forEach { moveToSaved(it.tv, it.lp, it.on, it.key, dp(8), it.defaultY) }
+        extras.forEach { moveToSaved(it.tv, it.lp, it.on, it.key, defX(it.idx), defY(it.idx)) }
     }
 
     private fun moveToSaved(v: View, lp: WindowManager.LayoutParams, on: Boolean, key: String, defX: Int, defY: Int) {

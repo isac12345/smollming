@@ -318,4 +318,6 @@
     <string name="rec_warn_gpu">GPU load reached %1$d%%</string>
     <string name="rec_threads">Busiest threads</string>
     <string name="rec_threads_hint">Average / peak CPU share of the app during the recording.</string>
+    <string name="sfx_standard">Standard</string>
+    <string name="sfx_mix">Mixed lines</string>
 </resources>

@@ -8,7 +8,8 @@
 
 use smollming_core::fps::{
     most_active, parse_latency, parse_sf_counter, plan, refresh_hz, top_layers, valid_package,
-    CounterFps, CounterProbe, CounterRead, FpsStats, FrameTracker, Hold, Wanted,
+    CounterFps, CounterProbe, CounterRead, FpsStats, FrameTracker, Hold, Wanted, MIN_FRAMES_LOW01,
+    MIN_FRAMES_LOW1,
 };
 use smollming_core::ring::Ring;
 use std::io::{self, Read, Write};
@@ -150,6 +151,11 @@ impl<E: Exec> FpsEngine<E> {
 
     /// New foreground app: nothing measured for the old one may leak into the new one.
     /// The counter probe is NOT reset: whether service 1013 exists is a property of the phone.
+    /// Starts or stops the whole-recording frame time statistics.
+    pub fn session_on(&mut self, on: bool) {
+        self.tracker.session_on(on);
+    }
+
     fn reset_for(&mut self, pkg: &str) {
         self.pkg.clear();
         self.pkg.push_str(pkg);
@@ -335,6 +341,12 @@ impl<E: Exec> FpsEngine<E> {
             self.tracker
                 .recent_frametimes(GRAPH_POINTS, &mut self.scratch);
             write_series(out, "GRAPH", self.scratch.iter().copied())?;
+        }
+        if let Some(s) = self.tracker.session() {
+            put_opt(out, "RAVG", s.avg_fps())?;
+            put_opt(out, "RL1", s.low_fps(0.01, MIN_FRAMES_LOW1))?;
+            put_opt(out, "RL01", s.low_fps(0.001, MIN_FRAMES_LOW01))?;
+            out.write_all(format!("RFRAMES {}\n", s.frames()).as_bytes())?;
         }
         put_opt(out, "HZ", self.hz)?;
         let skip = self.history.len().saturating_sub(GRAPH_POINTS);

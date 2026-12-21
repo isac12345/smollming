@@ -318,4 +318,6 @@
     <string name="rec_warn_gpu">Beban GPU mencapai %1$d%%</string>
     <string name="rec_threads">Thread terberat</string>
     <string name="rec_threads_hint">Rata-rata / puncak pemakaian CPU aplikasi selama rekaman.</string>
+    <string name="sfx_standard">Standar</string>
+    <string name="sfx_mix">Suara bervariasi</string>
 </resources>

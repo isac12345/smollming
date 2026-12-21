@@ -174,7 +174,10 @@ impl ThemeConf {
     pub fn files(&self) -> Vec<&str> {
         let mut out: Vec<&str> = FILE_KEYS.iter().filter_map(|k| self.get(k)).collect();
         out.extend(self.voices().into_iter().map(|(_, f)| f));
-        out.extend(self.sfx().into_iter().map(|(_, f)| f));
+        // an sfx value may be a comma separated list of clips (`sfx.<action>.mix`)
+        for (_, list) in self.sfx() {
+            out.extend(list.split(',').map(str::trim).filter(|f| !f.is_empty()));
+        }
         out
     }
 }
@@ -235,6 +238,7 @@ icon=i.webp
 credits=CREDITS.txt
 voice.hello=voice/a.ogg
 sfx.button_tap=voice/b.ogg
+sfx.button_tap.mix=voice/b.ogg, voice/a.ogg
 ";
 
     #[test]
@@ -243,7 +247,13 @@ sfx.button_tap=voice/b.ogg
         assert_eq!(t.get("name"), Some("Demo"));
         assert_eq!(t.color("accent"), Some(0xFFA1_1017));
         assert_eq!(t.voices(), vec![("hello", "voice/a.ogg")]);
-        assert_eq!(t.sfx(), vec![("button_tap", "voice/b.ogg")]);
+        assert_eq!(
+            t.sfx(),
+            vec![
+                ("button_tap", "voice/b.ogg"),
+                ("button_tap.mix", "voice/b.ogg, voice/a.ogg")
+            ]
+        );
         assert!(t.files().contains(&"voice/a.ogg"));
         assert!(
             t.files().contains(&"voice/b.ogg"),

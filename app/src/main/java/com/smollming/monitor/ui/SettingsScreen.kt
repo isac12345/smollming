@@ -269,6 +269,12 @@ private fun AboutTheme() {
     SwitchRow(stringResource(R.string.st_sfx), stringResource(R.string.st_sfx_sub), checked = sfx, divider = false) {
         sfx = it; Prefs.sfx = it
     }
+    if (sfx) {
+        var pack by remember { mutableStateOf(Prefs.sfxPack) }
+        Chips(listOf("standard" to stringResource(R.string.sfx_standard), "mix" to stringResource(R.string.sfx_mix)), pack) {
+            pack = it; Prefs.sfxPack = it
+        }
+    }
     TextButton(onClick = { showCredits = !showCredits }) {
         Text(stringResource(if (showCredits) R.string.st_credits_hide else R.string.st_credits))
     }

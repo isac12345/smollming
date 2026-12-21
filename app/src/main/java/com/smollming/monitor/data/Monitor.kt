@@ -51,6 +51,7 @@ object Monitor {
     private class Acc(var sum: Float = 0f, var max: Float = 0f, var n: Int = 0)
     private val recThreads = HashMap<String, Acc>()
     private var recThreadTicks = 0
+    private var recSess: SessionLows? = null
 
     /** Sampling pauses while the screen is off. */
     fun setScreen(on: Boolean) { screenOn = on }
@@ -128,6 +129,7 @@ object Monitor {
             return
         }
         val fpsNow = recLastFps
+        s.session?.let { recSess = it }
         if (s.threads.isNotEmpty()) {
             recThreadTicks++
             for (t in s.threads) {
@@ -154,7 +156,8 @@ object Monitor {
         val fg = snapshot.value.fgPackage
         if (fg == null || fg == app.packageName) { events.tryEmit(Event.NO_TARGET); return }
         recSamples.clear(); recLastFps = -1f
-        recThreads.clear(); recThreadTicks = 0
+        recThreads.clear(); recThreadTicks = 0; recSess = null
+        sampler.recSession = true
         recPkg = fg; recLabel = appLabel(app, fg); recIv = Prefs.intervalMs
         recStart = SystemClock.elapsedRealtime()
         recording.value = RecState(fg, recLabel, recStart, 0)
@@ -166,6 +169,8 @@ object Monitor {
     fun finish() {
         if (recording.value == null) return
         recording.value = null
+        sampler.recSession = false
+        val sess = recSess?.takeIf { it.frames > 0 }
         Themes.playSfx(app, "record_stop")
         val samples = ArrayList(recSamples)
         recSamples.clear()
@@ -175,7 +180,7 @@ object Monitor {
         }.sortedByDescending { it.avgPct }.take(6)
         recThreads.clear(); recThreadTicks = 0
         if (samples.size < 3) { events.tryEmit(Event.TOO_SHORT); return }
-        RecordStore.add(Record(UUID.randomUUID().toString(), recPkg, recLabel, System.currentTimeMillis(), recIv, samples, threadStats))
+        RecordStore.add(Record(UUID.randomUUID().toString(), recPkg, recLabel, System.currentTimeMillis(), recIv, samples, threadStats, sess))
         events.tryEmit(Event.SAVED)
     }
 }

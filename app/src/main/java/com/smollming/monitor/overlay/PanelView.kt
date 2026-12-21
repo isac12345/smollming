@@ -220,7 +220,7 @@ class PanelView(ctx: Context) : View(ctx) {
         var y = pad
         for (r in all) {
             val cy = y + lh / 2f
-            txt(c, r.label, pad, cy, 0.9f, false, W60)
+            txt(c, r.label, pad, cy, 0.9f, false, accent)
             txt(c, r.full, pad + labW, cy, 1f, true, Color.WHITE)
             y += lh
         }
@@ -244,7 +244,7 @@ class PanelView(ctx: Context) : View(ctx) {
                 x += txt(c, r.short, x, cy, 1.35f, true, Color.WHITE) + 0.25f * u
                 x += txt(c, "FPS", x, cy, 0.75f, false, W60)
             } else {
-                x += txt(c, ab(r), x, cy, 0.75f, false, W60) + 0.3f * u
+                x += txt(c, ab(r), x, cy, 0.75f, false, accent) + 0.3f * u
                 x += txt(c, r.short, x, cy, 1.1f, true, Color.WHITE)
             }
         }
@@ -350,7 +350,7 @@ class PanelView(ctx: Context) : View(ctx) {
         val h = pad * 2 + n * lh + (if (n > 0) 0.3f * u else 0f) + dd
         rr(c, 0f, 0f, w, h, 1.0f * u, bgc())
         for ((i, r) in all.withIndex()) {
-            txt(c, r.short, w / 2f, pad + i * lh + lh / 2f, if (r.key == "fps") 1.35f else 1.05f, true, Color.WHITE, Paint.Align.CENTER)
+            txt(c, r.short, w / 2f, pad + i * lh + lh / 2f, if (r.key == "fps") 1.35f else 1.05f, true, if (r.key == "fps") accent else Color.WHITE, Paint.Align.CENTER)
         }
         val dy = h - pad - dd / 2f
         recDot(c, w / 2f, dy, dd)

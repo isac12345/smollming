@@ -19,7 +19,7 @@ private class FpsRes(
     val fps: Float, val frameMs: Float?, val jank: Int,
     val avg: Float? = null, val low1: Float? = null, val low01: Float? = null, val hz: Float? = null,
     val graph: List<Float> = emptyList(), val hist: List<Float> = emptyList(),
-    val source: String? = null, val idle: Boolean = false
+    val source: String? = null, val idle: Boolean = false, val session: SessionLows? = null
 )
 private class StatRec(val pid: Int, val comm: String, val ppid: Int, val ticks: Long, val core: Int)
 
@@ -53,6 +53,9 @@ class Sampler(private val ctx: Context) {
     private val layerTry = HashMap<String, Int>()
     private val lastTs = HashMap<String, Long>()
     private var lastSoc: Float? = null
+    /** Set by Monitor while a recording runs. */
+    @Volatile var recSession = false
+    private var sessSent = false
     private var lastPower: Float? = null
     private var lastCurrent: Float? = null
     private var lastVolt: Float? = null
@@ -222,6 +225,10 @@ class Sampler(private val ctx: Context) {
         val pkg = fgPkg
         if (priv && pkg != null && pkg != ctx.packageName) {
             if (n.fps) {
+                // A recording asks the daemon to keep every frame time (REC 1) and stops that when it ends (REC 0).
+                if (daemon != null && recSession != sessSent) {
+                    if (daemon.query("REC ${if (recSession) 1 else 0}", 1500) != null) sessSent = recSession
+                }
                 val dq = if (daemon != null && pkg.all { it.isLetterOrDigit() || it == '.' || it == '_' })
                     daemon.query("FPS ${Prefs.fpsMethod} $pkg", 4500) else null
                 if (dq != null) {
@@ -256,7 +263,7 @@ class Sampler(private val ctx: Context) {
             powerW = lastPower, charging = charging, battPct = pct, battTempC = battTemp, socTempC = lastSoc,
             sensors = lastSensors, battCurrentMa = lastCurrent, battVoltageV = lastVolt, netRxBps = netRx, netTxBps = netTx,
             fps = fps, frameMs = frameMs, jank = jank,
-            fpsAvg = fx?.avg, fpsLow1 = fx?.low1, fpsLow01 = fx?.low01, refreshHz = fx?.hz ?: displayHz(),
+            fpsAvg = fx?.avg, fpsLow1 = fx?.low1, fpsLow01 = fx?.low01, session = fx?.session, refreshHz = fx?.hz ?: displayHz(),
             frameGraph = fx?.graph.orEmpty(), fpsGraph = fx?.hist.orEmpty(), fpsSource = fx?.source, fpsIdle = fx?.idle == true,
             fgPackage = if (priv) fgPkg else null, fgLabel = if (priv) fgPkg?.let { labelFor(it) } else null,
             procs = if (n.procs) lastProcs else emptyList(), threads = threads,
@@ -507,7 +514,8 @@ class Sampler(private val ctx: Context) {
         return FpsRes(
             fps, f("FT"), (kv["JANK"]?.trim()?.toIntOrNull() ?: 0),
             avg = f("AVG"), low1 = f("L1"), low01 = f("L01"), hz = f("HZ"),
-            graph = series("GRAPH"), hist = series("HIST"), source = kv["SRC"]?.trim(), idle = idle
+            graph = series("GRAPH"), hist = series("HIST"), source = kv["SRC"]?.trim(), idle = idle,
+            session = kv["RFRAMES"]?.trim()?.toIntOrNull()?.let { SessionLows(f("RAVG"), f("RL1"), f("RL01"), it) }
         )
     }
 

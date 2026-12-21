@@ -7,6 +7,9 @@ data class LastApp(val pkg: String, val label: String, val fps: Float?)
 data class ProcLoad(val pid: Int, val name: String, val cpuPct: Float)
 data class ThreadLoad(val tid: Int, val name: String, val cpuPct: Float, val core: Int)
 
+/** Whole-recording numbers from real frame times, measured by the Rust daemon. Null fields = not enough frames. */
+data class SessionLows(val avg: Float?, val low1: Float?, val low01: Float?, val frames: Int)
+
 data class TempSensor(val name: String, val tempC: Float)
 data class ThreadStat(val tid: Int, val name: String, val avgPct: Float, val maxPct: Float, val samples: Int)
 
@@ -41,6 +44,8 @@ data class Snapshot(
     val fpsAvg: Float? = null,
     val fpsLow1: Float? = null,
     val fpsLow01: Float? = null,
+    /** Recording-long frame-time numbers; only filled while a recording runs. */
+    val session: SessionLows? = null,
     val refreshHz: Float? = null,
     val frameGraph: List<Float> = emptyList(),
     val fpsGraph: List<Float> = emptyList(),
@@ -68,7 +73,9 @@ data class Record(
     val id: String, val pkg: String, val label: String,
     val startedAt: Long, val intervalMs: Int, val samples: List<Sample>,
     /** Busiest threads of the app while recording; empty when none were measured or for old recordings. */
-    val threadStats: List<ThreadStat> = emptyList()
+    val threadStats: List<ThreadStat> = emptyList(),
+    /** Frame-time based averages and lows of the whole recording; null when the phone gives no frame times. */
+    val session: SessionLows? = null
 )
 
 data class RecState(val pkg: String, val label: String, val startMs: Long, val count: Int)

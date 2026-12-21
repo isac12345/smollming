@@ -55,20 +55,23 @@ class BatteryData(
 
 /** Battery details that do not change every second. Read-only; every field is null when the phone does not say. */
 object BatteryReader {
+    /** A phone that reports more charge cycles than this is not telling the truth (one phone said 153746): shown as N/A. */
+    private const val SANE_CYCLES = 5000
+
     fun read(ctx: Context): BatteryData {
         val bi = ctx.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
         val health = bi?.getIntExtra(android.os.BatteryManager.EXTRA_HEALTH, 0)?.takeIf { it > 1 }
         val tech = bi?.getStringExtra(android.os.BatteryManager.EXTRA_TECHNOLOGY)?.takeIf { it.isNotBlank() }
         var cycles: Int? = null
         if (Build.VERSION.SDK_INT >= 34) {
-            cycles = bi?.getIntExtra(android.os.BatteryManager.EXTRA_CYCLE_COUNT, -1)?.takeIf { it >= 0 }
+            cycles = bi?.getIntExtra(android.os.BatteryManager.EXTRA_CYCLE_COUNT, -1)?.takeIf { it in 0..SANE_CYCLES }
         }
         val sec = parseSections(Access.session().exec(Scripts.battery, 3000) ?: "")
         val kv = sec["BATT"].orEmpty().mapNotNull { l ->
             val p = l.trim().split(' ')
             if (p.size == 2) p[0] to p[1] else null
         }.toMap()
-        if (cycles == null) cycles = kv["cycle_count"]?.toIntOrNull()?.takeIf { it >= 0 }
+        if (cycles == null) cycles = kv["cycle_count"]?.toIntOrNull()?.takeIf { it in 0..SANE_CYCLES }
         // The kernel reports micro-amp-hours; a few phones already give milli-amp-hours.
         fun mah(k: String): Int? = kv[k]?.toLongOrNull()?.takeIf { it > 0 }?.let { if (it >= 100_000) (it / 1000).toInt() else it.toInt() }
         return BatteryData(health, tech, cycles, mah("charge_full"), mah("charge_full_design"))

@@ -42,6 +42,9 @@ class ThemeConf(val id: String, private val p: Properties) {
         p.stringPropertyNames().filter { it.startsWith("voice.") }.sorted().map { it.removePrefix("voice.") to p.getProperty(it) }
     /** File of the short sound for an app action (`sfx.<action>`), or null when the theme has none. */
     fun sfx(action: String): String? = p.getProperty("sfx.$action")
+    /** Clips of the variety pack for an action, or empty when the theme has none. */
+    fun sfxMix(action: String): List<String> =
+        p.getProperty("sfx.$action.mix")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
 }
 
 object Themes {
@@ -97,9 +100,18 @@ object Themes {
     /** Plays the theme's sound for an app action (`sfx.<action>`) when sounds are on and the ringer is normal. */
     fun playSfx(ctx: Context, action: String) {
         if (!Prefs.sfx) return
-        val f = current?.sfx(action) ?: return
+        val t = current ?: return
+        val mix = if (Prefs.sfxPack == "mix") t.sfxMix(action) else emptyList()
+        val f = if (mix.isNotEmpty()) pickMix(action, mix) else (t.sfx(action) ?: return)
         // A button tap is dropped while something plays; every other action waits (one slot, newest wins).
         playVoice(ctx, f, queue = action != "button_tap")
+    }
+
+    private val lastPick = HashMap<String, String>()
+    /** Random clip of the pack, never the one played last for this action. */
+    private fun pickMix(action: String, clips: List<String>): String {
+        val pool = if (clips.size > 1) clips.filter { it != lastPick[action] } else clips
+        return pool.random().also { lastPick[action] = it }
     }
 
     private var pendingFile: String? = null

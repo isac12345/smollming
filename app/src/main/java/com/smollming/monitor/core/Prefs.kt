@@ -36,6 +36,7 @@ object Prefs {
     var wallpaper by Pref("wallpaper", true)
     /** Short theme sounds for app actions (panel show/hide, recording, buttons). */
     var sfx by Pref("sfx", true)
+    var sfxPack by Pref("sfx_pack", "standard")      // standard | mix (random short lines for taps)
     var accessMode by Pref("access", "basic")       // basic | shizuku | root
     var onboarded by Pref("onboarded", false)
     var intervalMs by Pref("interval", 2000)

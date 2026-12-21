@@ -207,6 +207,7 @@ pub struct FrameTracker {
     window_ns: u64,
     dts: Vec<f32>,
     scratch: Vec<f32>,
+    session: Option<Session>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -240,7 +241,17 @@ impl FrameTracker {
             window_ns: window_s as u64 * 1_000_000_000,
             dts: Vec::with_capacity(capacity),
             scratch: Vec::with_capacity(capacity),
+            session: None,
         }
+    }
+
+    /// Starts (or stops) collecting every frame time into a [`Session`]. A new run of frames (`reset`) does not end it.
+    pub fn session_on(&mut self, on: bool) {
+        self.session = on.then(Session::default);
+    }
+
+    pub fn session(&self) -> Option<&Session> {
+        self.session.as_ref()
     }
 
     pub fn reset(&mut self) {
@@ -286,6 +297,11 @@ impl FrameTracker {
                 } else {
                     0.0
                 };
+            if dt_ms > 0.0 {
+                if let Some(s) = self.session.as_mut() {
+                    s.add(dt_ms);
+                }
+            }
             self.frames.push(Frame { ts: t, dt_ms });
             self.last_ts = t;
             added += 1;
@@ -367,6 +383,77 @@ impl FrameTracker {
             st.jank = self.dts.iter().filter(|d| **d > med * 2.0).count() as u32;
         }
         st
+    }
+}
+
+/// Frame times of a whole recording, kept as a histogram (0.25 ms buckets up to 250 ms), so the 1% / 0.1% low
+/// of the entire session come from real frame times without keeping every frame.
+#[derive(Debug, Clone)]
+pub struct Session {
+    buckets: Vec<u32>,
+    count: u64,
+    sum_ms: f64,
+}
+
+const SESSION_BUCKET_MS: f32 = 0.25;
+const SESSION_BUCKETS: usize = 1000;
+
+impl Default for Session {
+    fn default() -> Self {
+        Self {
+            buckets: vec![0; SESSION_BUCKETS + 1],
+            count: 0,
+            sum_ms: 0.0,
+        }
+    }
+}
+
+impl Session {
+    pub fn add(&mut self, dt_ms: f32) {
+        if !dt_ms.is_finite() || dt_ms <= 0.0 {
+            return;
+        }
+        let i = ((dt_ms / SESSION_BUCKET_MS) as usize).min(SESSION_BUCKETS);
+        self.buckets[i] += 1;
+        self.count += 1;
+        self.sum_ms += dt_ms as f64;
+    }
+
+    pub fn frames(&self) -> u64 {
+        self.count
+    }
+
+    pub fn avg_fps(&self) -> Option<f32> {
+        (self.count > 0 && self.sum_ms > 0.0)
+            .then(|| ms_to_fps((self.sum_ms / self.count as f64) as f32))
+    }
+
+    /// FPS of the slowest `frac` of all frames (mean of their frame times), or None with fewer than `min` frames.
+    pub fn low_fps(&self, frac: f32, min: usize) -> Option<f32> {
+        if (self.count as usize) < min {
+            return None;
+        }
+        let want = ((self.count as f64 * frac as f64).ceil() as u64).max(1);
+        let (mut left, mut sum) = (want, 0.0f64);
+        for (i, &n) in self.buckets.iter().enumerate().rev() {
+            if n == 0 {
+                continue;
+            }
+            let take = left.min(n as u64);
+            // bucket centre; the open last bucket counts at its lower edge
+            let ms = if i == SESSION_BUCKETS {
+                SESSION_BUCKETS as f64 * SESSION_BUCKET_MS as f64
+            } else {
+                (i as f64 + 0.5) * SESSION_BUCKET_MS as f64
+            };
+            sum += ms * take as f64;
+            left -= take;
+            if left == 0 {
+                break;
+            }
+        }
+        let mean = sum / want as f64;
+        (mean > 0.0).then(|| ms_to_fps(mean as f32))
     }
 }
 
@@ -788,5 +875,53 @@ mod tests {
         assert_eq!(h.feed(Some(0.0)), Some(60.0));
         assert_eq!(h.feed(None), None);
         assert_eq!(h.feed(Some(30.0)), Some(30.0));
+    }
+
+    #[test]
+    fn session_lows_cover_the_whole_recording() {
+        let mut t = FrameTracker::new(128, 5);
+        t.session_on(true);
+        // 20 s at 60 fps with one 100 ms hitch every 2 s, fed in 1 s polls.
+        let mut ts = 1_000_000_000u64;
+        for sec in 0..20 {
+            let mut batch = Vec::new();
+            for k in 0..60 {
+                ts += if sec % 2 == 1 && k == 30 {
+                    100_000_000
+                } else {
+                    16_666_667
+                };
+                batch.push(ts);
+            }
+            t.push_batch(&mut batch);
+        }
+        let s = t.session().unwrap();
+        assert!(s.frames() > 1000);
+        let avg = s.avg_fps().unwrap();
+        assert!((avg - 57.0).abs() < 3.0, "avg {avg}");
+        // 10 hitches of 100 ms in ~1200 frames: the worst 1% is mostly hitches
+        let l1 = s.low_fps(0.01, MIN_FRAMES_LOW1).unwrap();
+        assert!(l1 < 15.0, "1% low {l1}");
+        // 0.1% low needs 1000 frames; present here
+        assert!(s.low_fps(0.001, MIN_FRAMES_LOW01).unwrap() < 15.0);
+        // a reset (new surface) must not end the session
+        t.reset();
+        assert!(t.session().is_some());
+        t.session_on(false);
+        assert!(t.session().is_none());
+    }
+
+    #[test]
+    fn session_needs_enough_frames() {
+        let mut s = Session::default();
+        for _ in 0..999 {
+            s.add(16.7);
+        }
+        assert_eq!(s.low_fps(0.001, MIN_FRAMES_LOW01), None);
+        s.add(16.7);
+        assert!(s.low_fps(0.001, MIN_FRAMES_LOW01).is_some());
+        s.add(0.0);
+        s.add(f32::NAN);
+        assert_eq!(s.frames(), 1000);
     }
 }

@@ -69,6 +69,9 @@ object RecordStore {
         }
         return JSONObject().put("id", r.id).put("pkg", r.pkg).put("label", r.label)
             .put("start", r.startedAt).put("iv", r.intervalMs).put("samples", arr)
+            .put("sess", r.session?.let { x -> JSONObject().put("f", x.frames).also { j ->
+                x.avg?.let { j.put("a", it.toDouble()) }; x.low1?.let { j.put("l1", it.toDouble()) }; x.low01?.let { j.put("l01", it.toDouble()) }
+            } } ?: JSONObject.NULL)
             .put("threads", JSONArray().also { ta ->
                 for (t in r.threadStats) ta.put(JSONObject().put("n", t.name).put("a", t.avgPct.toDouble()).put("m", t.maxPct.toDouble()).put("c", t.samples))
             })
@@ -91,7 +94,11 @@ object RecordStore {
                 ts.add(ThreadStat(0, t.optString("n"), t.optDouble("a").toFloat(), t.optDouble("m").toFloat(), t.optInt("c")))
             }
         }
-        return Record(o.getString("id"), o.getString("pkg"), o.getString("label"), o.getLong("start"), o.getInt("iv"), list, ts)
+        val sess = o.optJSONObject("sess")?.let { j ->
+            fun f(k: String) = if (j.has(k)) j.optDouble(k).toFloat() else null
+            SessionLows(f("a"), f("l1"), f("l01"), j.optInt("f"))
+        }
+        return Record(o.getString("id"), o.getString("pkg"), o.getString("label"), o.getLong("start"), o.getInt("iv"), list, ts, sess)
     }
 
     fun csv(r: Record): String {
