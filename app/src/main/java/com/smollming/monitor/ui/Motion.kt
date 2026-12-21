@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,6 +96,9 @@ fun rememberClockFloat(target: Float, durMs: Float = Native.token(Tok.METER_MS),
 fun Modifier.pressable(
     enabled: Boolean = true, role: Role = Role.Button, toggled: Boolean? = null, onClick: () -> Unit
 ): Modifier = composed {
+    // The tap handler below lives across recompositions; it must always call the newest onClick
+    // (a captured old one would keep sending stale values, e.g. a switch that only flips once).
+    val currentClick by rememberUpdatedState(onClick)
     var pressed by remember { mutableStateOf(false) }
     val scale = rememberClockFloat(if (pressed) Native.token(Tok.PRESS_SCALE) else 1f, Native.token(Tok.TAP_MS))
     val ripple = remember { mutableFloatStateOf(1f) }
@@ -112,7 +116,7 @@ fun Modifier.pressable(
             this.role = role
             if (toggled != null) toggleableState = androidx.compose.ui.state.ToggleableState(toggled)
             if (!enabled) disabled()
-            onClick { if (enabled) { onClick(); true } else false }
+            onClick { if (enabled) { currentClick(); true } else false }
         }
         .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
         .clipToBounds()
@@ -132,7 +136,7 @@ fun Modifier.pressable(
                     tryAwaitRelease()
                     pressed = false
                 },
-                onTap = { onClick() }
+                onTap = { currentClick() }
             )
         }
 }
@@ -372,6 +376,8 @@ fun Slider(
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f, onValueChangeFinished: (() -> Unit)? = null
 ) {
     val cs = MaterialTheme.colorScheme
+    val onChange by rememberUpdatedState(onValueChange)
+    val onFinish by rememberUpdatedState(onValueChangeFinished)
     val lo = valueRange.start; val hi = valueRange.endInclusive
     val frac = ((value - lo) / (hi - lo)).coerceIn(0f, 1f)
     var width by remember { mutableFloatStateOf(1f) }
@@ -383,13 +389,13 @@ fun Slider(
                 setProgress { v -> onValueChange(v.coerceIn(lo, hi)); onValueChangeFinished?.invoke(); true }
             }
             .pointerInput(lo, hi) {
-                detectTapGestures { o -> onValueChange(at(o.x)); onValueChangeFinished?.invoke() }
+                detectTapGestures { o -> onChange(at(o.x)); onFinish?.invoke() }
             }
             .pointerInput(lo, hi) {
                 detectHorizontalDragGestures(
-                    onDragEnd = { onValueChangeFinished?.invoke() },
-                    onDragCancel = { onValueChangeFinished?.invoke() }
-                ) { ch, _ -> ch.consume(); onValueChange(at(ch.position.x)) }
+                    onDragEnd = { onFinish?.invoke() },
+                    onDragCancel = { onFinish?.invoke() }
+                ) { ch, _ -> ch.consume(); onChange(at(ch.position.x)) }
             }
     ) {
         width = size.width.coerceAtLeast(1f)

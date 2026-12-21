@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -116,7 +117,9 @@ fun TSub(t: String) { Text(t, fontSize = 12.sp, color = MaterialTheme.colorSchem
 /** Thin bar. The ease animation is read in the draw phase, so it never recomposes. */
 @Composable
 fun Meter(progress: Float) {
-    val p = rememberClockFloat(progress.coerceIn(0f, 1f))
+    // Steps of 5 %: a value that drifts a little every sample must not start an animation (and a redraw
+    // at every frame) each time; the exact number is shown as text next to the bar.
+    val p = rememberClockFloat(Math.round(progress.coerceIn(0f, 1f) * 20f) / 20f)
     val track = MaterialTheme.colorScheme.outlineVariant
     val fill = MaterialTheme.colorScheme.primary
     Canvas(Modifier.fillMaxWidth().padding(vertical = 10.dp).height(4.dp)) {
@@ -172,7 +175,8 @@ fun ListRow(
     Column {
         if (divider) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(
-            (if (onClick != null) Modifier.pressable(onClick = onClick) else Modifier).fillMaxWidth().padding(vertical = 12.dp),
+            (if (onClick != null) Modifier.pressable(onClick = onClick) else Modifier).fillMaxWidth()
+                .heightIn(min = 48.dp).padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
