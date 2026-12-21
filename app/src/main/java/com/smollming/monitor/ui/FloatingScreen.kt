@@ -16,6 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -271,8 +273,9 @@ fun FloatingScreen() {
             shown.forEachIndexed { i, k ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(names2.getValue(k)), Modifier.weight(1f))
-                    TextButton(onClick = { move(k, -1) }, enabled = i > 0) { Text("^") }
-                    TextButton(onClick = { move(k, 1) }, enabled = i < shown.lastIndex) { Text("v") }
+                    // No button where a move is not possible (first row up, last row down).
+                    if (i > 0) TextButton(onClick = { move(k, -1) }) { Text("^") } else Spacer(Modifier.width(64.dp))
+                    if (i < shown.lastIndex) TextButton(onClick = { move(k, 1) }) { Text("v") } else Spacer(Modifier.width(64.dp))
                 }
             }
         }
