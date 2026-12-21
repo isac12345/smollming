@@ -16,6 +16,17 @@ android {
         versionName = "1.1.0"
     }
 
+    // One fixed DEBUG key (public on purpose, no secret in it) so every CI build installs over the previous one.
+    // AGP would otherwise make a new random debug key on each CI machine.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("ci-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
