@@ -16,3 +16,5 @@ Files:
 - voice/ (Japanese voice lines, ogg vorbis): self_intro, idle_01, join_team_01, favorite_food
   and the short action sounds float_show, float_hide, float_tap, panel_mode,
   record_start, record_stop, button_tap
+
+The short action sounds (float_*, panel_mode, record_*, button_tap) were loudness-normalised to about -14 LUFS; the lines themselves are unchanged.

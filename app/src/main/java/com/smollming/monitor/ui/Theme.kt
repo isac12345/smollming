@@ -64,7 +64,7 @@ object Themes {
             ?: list(ctx).firstOrNull()
     }
 
-    fun select(ctx: Context, id: String) { Prefs.themeId = id; load(ctx) }
+    fun select(ctx: Context, id: String) { Prefs.themeId = id; dropImages(); load(ctx) }
 
     fun credits(ctx: Context): String {
         val t = current ?: return ""
@@ -98,8 +98,14 @@ object Themes {
     fun playSfx(ctx: Context, action: String) {
         if (!Prefs.sfx) return
         val f = current?.sfx(action) ?: return
-        playVoice(ctx, f)
+        // A button tap is dropped while something plays; every other action waits (one slot, newest wins).
+        playVoice(ctx, f, queue = action != "button_tap")
     }
+
+    private var pendingFile: String? = null
+    private var pendingAt = 0L
+    private var pendingCtx: Context? = null
+    private const val PENDING_MS = 3_000L
 
     /**
      * Plays one voice line of the theme. One player at a time and a line is never cut: while one is still
@@ -107,11 +113,14 @@ object Themes {
      * limit only guards against a player that never reports back.
      */
     @Synchronized
-    fun playVoice(ctx: Context, file: String) {
+    fun playVoice(ctx: Context, file: String, queue: Boolean = false) {
         val t = current ?: return
         val now = android.os.SystemClock.elapsedRealtime()
         if (player != null) {
-            if (now - playerSince < STUCK_MS) return
+            if (now - playerSince < STUCK_MS) {
+                if (queue) { pendingFile = file; pendingAt = now; pendingCtx = ctx.applicationContext }
+                return
+            }
             stopVoice()
         }
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
@@ -121,14 +130,14 @@ object Themes {
             val mp = MediaPlayer()
             mp.setAudioAttributes(
                 android.media.AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )
             mp.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
             fd.close()
-            mp.setOnCompletionListener { it.release(); if (player === it) player = null }
-            mp.setOnErrorListener { m, _, _ -> m.release(); if (player === m) player = null; true }
+            mp.setOnCompletionListener { it.release(); if (player === it) player = null; playPending() }
+            mp.setOnErrorListener { m, _, _ -> m.release(); if (player === m) player = null; playPending(); true }
             mp.setOnPreparedListener { it.start() }
             mp.prepareAsync()
             player = mp
@@ -136,9 +145,24 @@ object Themes {
         }.onFailure { stopVoice() }
     }
 
-    /** Stops and releases the player; called when the service or the app goes away. */
+    /** Plays the line that was asked for while another one was playing, if it is still fresh. */
+    private fun playPending() {
+        val f = pendingFile; val c = pendingCtx
+        pendingFile = null
+        if (f != null && c != null && android.os.SystemClock.elapsedRealtime() - pendingAt < PENDING_MS) playVoice(c, f)
+    }
+
+    /** Stops and releases the player and forgets any waiting line; called when the service or the app goes away. */
     @Synchronized
-    fun stopVoice() { runCatching { player?.release() }; player = null }
+    fun stopVoice() { pendingFile = null; runCatching { player?.release() }; player = null }
+
+    // Theme pictures that were decoded for the screen are kept while the app is visible, so moving between
+    // tabs does not decode them again (that made the banner flash its fallback picture). Dropped in the
+    // background and when the theme changes. The splash is shown once and never kept.
+    private val images = HashMap<String, ImageBitmap>()
+    @Synchronized fun cachedImage(k: String): ImageBitmap? = images[k]
+    @Synchronized fun keepImage(k: String, b: ImageBitmap) { images[k] = b }
+    @Synchronized fun dropImages() { images.clear() }
 }
 
 /** A theme image, decoded once off the main thread. Null until ready (or when the theme has no such file). */
@@ -149,8 +173,13 @@ fun themeImage(key: String, maxSide: Int = 1280, opaque: Boolean = false): Image
     // Pictures are only held while the app is on screen; in the background the bitmap is dropped and decoded
     // again (at display size) when the app comes back.
     val visible by AppState.uiVisible.collectAsState()
-    val state by produceState<ImageBitmap?>(null, t.id, key, visible) {
-        value = if (visible) withContext(Dispatchers.IO) { Themes.decode(ctx, t, key, maxSide, opaque) } else null
+    val ck = "${t.id}/$key/$maxSide/$opaque"
+    val state by produceState<ImageBitmap?>(if (visible) Themes.cachedImage(ck) else null, t.id, key, visible) {
+        if (!visible) { Themes.dropImages(); value = null; return@produceState }
+        if (value != null) return@produceState
+        val b = withContext(Dispatchers.IO) { Themes.decode(ctx, t, key, maxSide, opaque) }
+        if (b != null && key != "splash") Themes.keepImage(ck, b)
+        value = b
     }
     return state
 }
