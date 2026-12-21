@@ -38,6 +38,7 @@ import com.smollming.monitor.core.Prefs
 import com.smollming.monitor.core.UiState
 import com.smollming.monitor.core.findActivity
 import com.smollming.monitor.data.DeviceInfo
+import com.smollming.monitor.data.Monitor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -198,8 +199,10 @@ private fun SettingsMain(onDevice: () -> Unit) {
 }
 
 @Composable
-private fun DeviceScreen(onBack: () -> Unit) {
+fun DeviceScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
+    val snap by Monitor.snapshot.collectAsStateWithLifecycle()
+    val specs = remember { DeviceInfo.specs(ctx) }
     var caps by remember { mutableStateOf<List<Pair<Int, Int>>?>(null) }
     var run by remember { mutableStateOf(0) }
     LaunchedEffect(run) {
@@ -214,6 +217,11 @@ private fun DeviceScreen(onBack: () -> Unit) {
         Text(stringResource(R.string.st_phone), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
         Gap(8)
         DeviceInfo.basics(ctx).forEach { KV(stringResource(it.first), it.second) }
+        specs.forEach { KV(stringResource(it.first), it.second) }
+        if (snap.clusters.isNotEmpty()) {
+            KV(stringResource(R.string.specs_clusters), snap.clusters.joinToString(" + ") { it.cores.toString() })
+        }
+        if (snap.sensors.isNotEmpty()) KV(stringResource(R.string.specs_sensors), snap.sensors.size.toString())
         SectionLabel(stringResource(R.string.dev_support))
         if (list == null) {
             Text(stringResource(R.string.dev_checking), color = muted, modifier = Modifier.padding(top = 10.dp))

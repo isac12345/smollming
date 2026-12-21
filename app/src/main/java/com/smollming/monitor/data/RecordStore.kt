@@ -9,17 +9,19 @@ import com.smollming.monitor.core.Native
 
 class Stats(
     val avg: Float, val max: Float, val min: Float, val low1: Float, val low5: Float, val jank: Int, val seconds: Float,
-    val stability: Int, val target: Float
+    val stability: Int, val target: Float,
+    /** 0.1% low; null with fewer than 1000 samples (decided in Rust). */
+    val low01: Float? = null
 )
 
 fun Record.stats(): Stats {
     val secs = samples.lastOrNull()?.t ?: 0f
-    val out = FloatArray(8)
+    val out = FloatArray(9)
     val ok = Native.recordStats(
         FloatArray(samples.size) { samples[it].fps }, FloatArray(samples.size) { samples[it].jank.toFloat() }, out
     )
     if (!ok) return Stats(0f, 0f, 0f, 0f, 0f, 0, secs, 100, 60f)
-    return Stats(out[0], out[1], out[2], out[3], out[4], out[5].toInt(), secs, out[6].toInt(), out[7])
+    return Stats(out[0], out[1], out[2], out[3], out[4], out[5].toInt(), secs, out[6].toInt(), out[7], out[8].takeIf { it.isFinite() })
 }
 
 /** The slowest moments (time, fps), at most [n], in time order. Computed in Rust. */

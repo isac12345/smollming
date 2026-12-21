@@ -7,6 +7,9 @@ data class LastApp(val pkg: String, val label: String, val fps: Float?)
 data class ProcLoad(val pid: Int, val name: String, val cpuPct: Float)
 data class ThreadLoad(val tid: Int, val name: String, val cpuPct: Float, val core: Int)
 
+data class TempSensor(val name: String, val tempC: Float)
+data class ThreadStat(val tid: Int, val name: String, val avgPct: Float, val maxPct: Float, val samples: Int)
+
 data class Snapshot(
     val cpuPct: Float? = null,
     val cpuEstimated: Boolean = false,
@@ -23,6 +26,14 @@ data class Snapshot(
     val battPct: Int = 0,
     val battTempC: Float? = null,
     val socTempC: Float? = null,
+    /** Every thermal zone that gave a sane reading, hottest first. Refreshed every 5th tick. */
+    val sensors: List<TempSensor> = emptyList(),
+    /** Battery current in mA (absolute value) and voltage in V; null when the phone does not report them. */
+    val battCurrentMa: Float? = null,
+    val battVoltageV: Float? = null,
+    /** Network speed in bytes per second since the last tick; null when the phone does not count traffic. */
+    val netRxBps: Long? = null,
+    val netTxBps: Long? = null,
     val fps: Float? = null,
     val frameMs: Float? = null,
     val jank: Int? = null,
@@ -55,7 +66,9 @@ data class Sample(
 
 data class Record(
     val id: String, val pkg: String, val label: String,
-    val startedAt: Long, val intervalMs: Int, val samples: List<Sample>
+    val startedAt: Long, val intervalMs: Int, val samples: List<Sample>,
+    /** Busiest threads of the app while recording; empty when none were measured or for old recordings. */
+    val threadStats: List<ThreadStat> = emptyList()
 )
 
 data class RecState(val pkg: String, val label: String, val startMs: Long, val count: Int)

@@ -99,7 +99,8 @@ pub unsafe extern "system" fn Java_com_smollming_monitor_core_Native_progress(
 }
 
 /// `Native.recordStats(fps: FloatArray, jank: FloatArray, out: FloatArray): Boolean`.
-/// `out` receives avg, max, min, low1, low5, jank, stability, target (8 floats).
+/// `out` receives avg, max, min, low1, low5, jank, stability, target, low01 (9 floats; low01 is NaN
+/// when there are too few samples for a 0.1% low).
 /// Returns false (and leaves `out` alone) when there is no usable sample.
 ///
 /// # Safety
@@ -125,6 +126,7 @@ pub unsafe extern "system" fn Java_com_smollming_monitor_core_Native_recordStats
                 s.jank as f32,
                 s.stability as f32,
                 s.target,
+                s.low01.unwrap_or(f32::NAN),
             ];
             write_floats(env, out, &v);
             1
@@ -221,7 +223,7 @@ mod tests {
             60.0, 60.0, 60.0, 60.0, 60.0, 60.0, 60.0, 60.0, 30.0, 60.0,
         ]);
         let jank = new_array(vec![]);
-        let out = new_array(vec![0.0; 8]);
+        let out = new_array(vec![0.0; 9]);
         unsafe {
             let ok = Java_com_smollming_monitor_core_Native_recordStats(
                 env,
@@ -236,6 +238,7 @@ mod tests {
             assert_eq!(got[3], 30.0, "low1");
             assert_eq!(got[6], 90.0, "stability");
             assert_eq!(got[7], 60.0, "target");
+            assert!(got[8].is_nan(), "10 samples: no 0.1% low");
 
             let empty = new_array(vec![]);
             assert_eq!(

@@ -37,6 +37,9 @@ pub fn median(values: &[f32], scratch: &mut Vec<f32>) -> Option<f32> {
     Some(scratch[mid])
 }
 
+/// Samples needed before a 0.1% low means anything (one in a thousand).
+pub const LOW01_MIN_SAMPLES: usize = 1000;
+
 /// Summary of a saved recording, computed from its per-sample FPS.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RecordStats {
@@ -45,6 +48,8 @@ pub struct RecordStats {
     pub min: f32,
     pub low1: f32,
     pub low5: f32,
+    /// 0.1% low; only with at least [`LOW01_MIN_SAMPLES`] samples, otherwise it would just repeat the minimum.
+    pub low01: Option<f32>,
     pub jank: u32,
     /// Percent of samples at or above 90% of the average.
     pub stability: u32,
@@ -88,6 +93,7 @@ pub fn record_stats(fps: &[f32], jank: &[f32]) -> Option<RecordStats> {
         min: f[0],
         low1: low(0.01),
         low5: low(0.05),
+        low01: (n >= LOW01_MIN_SAMPLES).then(|| low(0.001)),
         jank: jank_n,
         stability: stable as u32,
         target,
@@ -153,6 +159,16 @@ mod tests {
         assert_eq!(st.target, 60.0);
         // no per-frame jank data: samples under 80% of the average (45.6) count
         assert_eq!(st.jank, 1);
+    }
+
+    #[test]
+    fn low01_needs_a_thousand_samples() {
+        assert_eq!(record_stats(&[60.0; 999], &[]).unwrap().low01, None);
+        let mut v = vec![60.0f32; 1000];
+        v[7] = 12.0;
+        let st = record_stats(&v, &[]).unwrap();
+        assert_eq!(st.low01, Some(12.0));
+        assert!(st.low1 <= 60.0);
     }
 
     #[test]

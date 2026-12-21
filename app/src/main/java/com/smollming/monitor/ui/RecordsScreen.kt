@@ -200,6 +200,7 @@ fun RecordsScreen() {
             Gap(10)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatTile(stringResource(R.string.rec_low1), String.format(Locale.US, "%.1f", st.low1), Modifier.weight(1f))
+                StatTile(stringResource(R.string.rec_low01), st.low01?.let { String.format(Locale.US, "%.1f", it) } ?: "N/A", Modifier.weight(1f))
                 StatTile(stringResource(R.string.rec_low5), String.format(Locale.US, "%.1f", st.low5), Modifier.weight(1f))
                 StatTile(stringResource(R.string.rec_jank), st.jank.toString() + "x", Modifier.weight(1f))
             }

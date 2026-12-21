@@ -55,6 +55,8 @@ fun HomeScreen(onSetup: () -> Unit) {
             "cpu" -> CpuDetail(s, back)
             "gpu" -> GpuDetail(s, back)
             "bat" -> BatteryDetail(s, back)
+            "temp" -> TempDetail(s, back)
+            "specs" -> DeviceScreen(back)
             "game" -> GameDetail(last, s.engine, back)
             else -> ProcessScreen(back)
         }
@@ -88,6 +90,10 @@ private fun HomeMain(s: Snapshot, level: Level, last: LastApp?, onOpen: (String)
         SectionLabel(stringResource(R.string.home_more))
         ListRow(stringResource(R.string.proc_title), stringResource(R.string.proc_sub), divider = false,
             onClick = { onOpen("proc") }, trailing = { Text("\u203A", color = muted) })
+        ListRow(stringResource(R.string.temp_title), stringResource(R.string.temp_sub), divider = true,
+            onClick = { onOpen("temp") }, trailing = { Text("\u203A", color = muted) })
+        ListRow(stringResource(R.string.specs_title), stringResource(R.string.specs_sub), divider = true,
+            onClick = { onOpen("specs") }, trailing = { Text("\u203A", color = muted) })
     }
 }
 

@@ -54,6 +54,14 @@ class Sampler(private val ctx: Context) {
     private val lastTs = HashMap<String, Long>()
     private var lastSoc: Float? = null
     private var lastPower: Float? = null
+    private var lastCurrent: Float? = null
+    private var lastVolt: Float? = null
+    private var lastSensors: List<TempSensor> = emptyList()
+    private var prevRx = -1L
+    private var prevTx = -1L
+    private var prevNetNs = 0L
+    private var netRx: Long? = null
+    private var netTx: Long? = null
     private var gpuFreqList = ""
     private var lastEngine: EngineStatus? = null
     private var fpsPkg: String? = null
@@ -189,7 +197,11 @@ class Sampler(private val ctx: Context) {
             gpuPct = ((gm - gpuLo).toFloat() / (gpuHi - gpuLo) * 100f).coerceIn(0f, 100f); gpuEst = true
         }
 
-        if (tick % 5 == 0) parseTherm(sec["THERM"].orEmpty())?.let { lastSoc = it }
+        if (tick % 5 == 0) {
+            val th = sec["THERM"].orEmpty()
+            parseTherm(th)?.let { lastSoc = it }
+            parseThermAll(th).takeIf { it.isNotEmpty() }?.let { lastSensors = it }
+        }
 
         // ---- Battery
         val bi = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -200,6 +212,7 @@ class Sampler(private val ctx: Context) {
         val status = bi?.getIntExtra(BatteryManager.EXTRA_STATUS, 0) ?: 0
         val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
         if (tick % 2 == 0) power(bi)?.let { lastPower = it }
+        sampleNet(nowNs)
 
         // ---- Front app (from the shell snapshot), FPS, threads: Shizuku or Root only
         if (wantFg) parseFg(sec["FG"].orEmpty())
@@ -241,8 +254,9 @@ class Sampler(private val ctx: Context) {
             ramUsedMb = used.toInt(), ramTotalMb = tot.toInt(), swapUsedMb = swapUsed.toInt(), swapTotalMb = swapTot.toInt(),
             gpuPct = gpuPct, gpuMhz = gpuMhz, gpuEstimated = gpuEst,
             powerW = lastPower, charging = charging, battPct = pct, battTempC = battTemp, socTempC = lastSoc,
+            sensors = lastSensors, battCurrentMa = lastCurrent, battVoltageV = lastVolt, netRxBps = netRx, netTxBps = netTx,
             fps = fps, frameMs = frameMs, jank = jank,
-            fpsAvg = fx?.avg, fpsLow1 = fx?.low1, fpsLow01 = fx?.low01, refreshHz = fx?.hz,
+            fpsAvg = fx?.avg, fpsLow1 = fx?.low1, fpsLow01 = fx?.low01, refreshHz = fx?.hz ?: displayHz(),
             frameGraph = fx?.graph.orEmpty(), fpsGraph = fx?.hist.orEmpty(), fpsSource = fx?.source, fpsIdle = fx?.idle == true,
             fgPackage = if (priv) fgPkg else null, fgLabel = if (priv) fgPkg?.let { labelFor(it) } else null,
             procs = if (n.procs) lastProcs else emptyList(), threads = threads,
@@ -264,6 +278,10 @@ class Sampler(private val ctx: Context) {
             "gpu_load" to (b.gpuPct != null && !b.gpuEstimated),
             "gpu_freq" to (b.gpuMhz != null),
             "temp" to (b.socTempC != null),
+            "sensors" to b.sensors.isNotEmpty(),
+            "batt_detail" to (b.battCurrentMa != null),
+            "net" to (b.netRxBps != null || b.netTxBps != null),
+            "refresh" to (b.refreshHz != null),
             "apps" to b.procs.isNotEmpty(),
             "fps" to (fgPkg != null && fgPid > 0 && sf)
         )
@@ -325,16 +343,55 @@ class Sampler(private val ctx: Context) {
         return best
     }
 
+    /** Every thermal zone with a sane reading, hottest first. Duplicate zone names get a number. Read-only. */
+    private fun parseThermAll(lines: List<String>): List<TempSensor> {
+        val seen = HashMap<String, Int>()
+        val out = ArrayList<TempSensor>()
+        for (l in lines) {
+            val i = l.lastIndexOf(' '); if (i <= 0) continue
+            val raw = l.substring(i + 1).toLongOrNull() ?: continue
+            val c = if (abs(raw) >= 1000) raw / 1000f else raw.toFloat()
+            if (c !in 1f..150f) continue
+            val base = l.substring(0, i).trim()
+            val k = (seen[base] ?: 0) + 1
+            seen[base] = k
+            out.add(TempSensor(if (k == 1) base else "$base $k", c))
+        }
+        return out.sortedByDescending { it.tempC }
+    }
+
+    /** Network speed from the kernel's traffic counters (no permission needed). Needs two ticks to give a number. */
+    private fun sampleNet(nowNs: Long) {
+        val rx = android.net.TrafficStats.getTotalRxBytes()
+        val tx = android.net.TrafficStats.getTotalTxBytes()
+        if (rx == android.net.TrafficStats.UNSUPPORTED.toLong() && tx == android.net.TrafficStats.UNSUPPORTED.toLong()) {
+            netRx = null; netTx = null; return
+        }
+        val dt = (nowNs - prevNetNs) / 1e9
+        if (prevRx >= 0 && dt > 0.2) {
+            netRx = if (rx >= 0 && rx >= prevRx) ((rx - prevRx) / dt).toLong() else null
+            netTx = if (tx >= 0 && tx >= prevTx) ((tx - prevTx) / dt).toLong() else null
+        }
+        prevRx = rx; prevTx = tx; prevNetNs = nowNs
+    }
+
+    private fun displayHz(): Float? {
+        val hz = try { (ctx.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.refreshRate } catch (_: Exception) { 0f }
+        return hz.takeIf { it > 0f }
+    }
+
     private fun power(bi: Intent?): Float? {
         val raw = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
         if (raw == Int.MIN_VALUE) return null
         val mv = bi?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
         if (mv <= 0) return null
+        lastVolt = mv / 1000f
         val micro = when (Prefs.calUnit) {
             "ma" -> raw * 1000L
             "ua" -> raw.toLong()
             else -> if (abs(raw) < 20000) raw * 1000L else raw.toLong()
         }
+        lastCurrent = (abs(micro) / 1000.0 * (Prefs.calMult / 100.0)).toFloat()
         return (abs(micro) / 1e6 * (mv / 1000.0) * (Prefs.calMult / 100.0) * (if (Prefs.calDual) 2 else 1)).toFloat()
     }
 
