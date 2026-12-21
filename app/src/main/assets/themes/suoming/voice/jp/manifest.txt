@@ -1,0 +1,65 @@
+Source: https://wutheringwaves.fandom.com/wiki/Suoming/Voicelines/Japanese
+Short action/combat lines, loudness-normalised to about -14 LUFS (44.1 kHz stereo Vorbis).
+All are combat/action lines; none are greetings, story lines, or long sentences.
+For Claude: add suitable clips to the Suoming tap/action mix; keep clips over ~3s out of tap mix.
+
+file                                 dur  meaning (English translation from wiki)
+----------------------------------------------------------------------------------------------------
+aerial_attack_01.ogg               0.87s  Twofold descent!
+basic_attack_01.ogg                1.54s  Threefold shatter.
+basic_attack_02.ogg                1.44s  Scatter!
+basic_attack_03.ogg                1.51s  Fivefold sever.
+basic_attack_04.ogg                1.18s  Sevenfold flash!
+basic_attack_05.ogg                1.75s  Sixfold collapse!
+counterattack_01.ogg               0.96s  Caught!
+dash_01.ogg                        0.70s  Hurry up.
+dodge_counter_01.ogg               1.73s  Sundering bloom!
+echo_summon_01.ogg                 1.35s  Fight with me.
+echo_transform_01.ogg              1.22s  Myriad forms.
+enemies_near_01.ogg                2.30s  Canopy out, I'll take it from here.
+glider_01.ogg                      1.77s  On the wind, I fall.
+heavy_attack_01.ogg                1.10s  Eightfold sweep.
+heavy_attack_02.ogg                1.30s  Whirling rend!
+heavy_attack_03.ogg                1.30s  Nine Shadows!
+heavy_attack_04.ogg                1.64s  Nine-Shadows!
+heavy_attack_05.ogg                2.00s  Metal Canopy, full unleash!
+intro_and_outro_skills_01.ogg      1.26s  I put my body on the line.
+intro_and_outro_skills_02.ogg      0.92s  Seals aligned!
+intro_and_outro_skills_03.ogg      2.01s  Vermillion Lock, release!
+resonance_liberation_01.ogg        2.82s  Thundering peaks, seal evil rain!
+resonance_liberation_02.ogg        3.00s  Step into... the Blight Rain.
+resonance_liberation_03.ogg        3.40s  Hmph. Nine Shadows... Unfold!
+resonance_skill_01.ogg             1.24s  Onefold tremor.
+resonance_skill_02.ogg             1.53s  Fourfold cut.
+resonance_skill_03.ogg             0.98s  Ending...
+resonance_skill_04.ogg             1.10s  Thunder...
+
+Original downloaded filenames:
+aerial_attack_01.ogg             <- Suoming_JA_Aerial_Attack_01.ogg
+basic_attack_01.ogg              <- Suoming_JA_Basic_Attack_01.ogg
+basic_attack_02.ogg              <- Suoming_JA_Basic_Attack_02.ogg
+basic_attack_03.ogg              <- Suoming_JA_Basic_Attack_03.ogg
+basic_attack_04.ogg              <- Suoming_JA_Basic_Attack_04.ogg
+basic_attack_05.ogg              <- Suoming_JA_Basic_Attack_05.ogg
+counterattack_01.ogg             <- Suoming_JA_Counterattack_01.ogg
+dash_01.ogg                      <- Suoming_JA_Dash_01.ogg
+dodge_counter_01.ogg             <- Suoming_JA_Dodge_Counter_01.ogg
+echo_summon_01.ogg               <- Suoming_JA_Echo_Summon_01.ogg
+echo_transform_01.ogg            <- Suoming_JA_Echo_Transform_01.ogg
+enemies_near_01.ogg              <- Suoming_JA_Enemies_Near_01.ogg
+glider_01.ogg                    <- Suoming_JA_Glider_01.ogg
+heavy_attack_01.ogg              <- Suoming_JA_Heavy_Attack_01.ogg
+heavy_attack_02.ogg              <- Suoming_JA_Heavy_Attack_02.ogg
+heavy_attack_03.ogg              <- Suoming_JA_Heavy_Attack_03.ogg
+heavy_attack_04.ogg              <- Suoming_JA_Heavy_Attack_04.ogg
+heavy_attack_05.ogg              <- Suoming_JA_Heavy_Attack_05.ogg
+intro_and_outro_skills_01.ogg    <- Suoming_JA_Intro_&_Outro_Skills_01.ogg
+intro_and_outro_skills_02.ogg    <- Suoming_JA_Intro_&_Outro_Skills_02.ogg
+intro_and_outro_skills_03.ogg    <- Suoming_JA_Intro_&_Outro_Skills_03.ogg
+resonance_liberation_01.ogg      <- Suoming_JA_Resonance_Liberation_01.ogg
+resonance_liberation_02.ogg      <- Suoming_JA_Resonance_Liberation_02.ogg
+resonance_liberation_03.ogg      <- Suoming_JA_Resonance_Liberation_03.ogg
+resonance_skill_01.ogg           <- Suoming_JA_Resonance_Skill_01.ogg
+resonance_skill_02.ogg           <- Suoming_JA_Resonance_Skill_02.ogg
+resonance_skill_03.ogg           <- Suoming_JA_Resonance_Skill_03.ogg
+resonance_skill_04.ogg           <- Suoming_JA_Resonance_Skill_04.ogg
