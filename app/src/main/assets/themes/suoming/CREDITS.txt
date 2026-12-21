@@ -18,3 +18,5 @@ Files:
   record_start, record_stop, button_tap
 
 The short action sounds (float_*, panel_mode, record_*, button_tap) were loudness-normalised to about -14 LUFS; the lines themselves are unchanged.
+
+voice/jp/ holds 28 more short Japanese combat lines from the same page, used as the variety pack for tap sounds (also loudness-normalised).
