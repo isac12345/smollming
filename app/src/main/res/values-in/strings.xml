@@ -291,4 +291,26 @@
     <string name="cap_net">Kecepatan jaringan</string>
     <string name="cap_refresh">Refresh rate langsung</string>
     <string name="rec_low01" formatted="false">0,1% terendah</string>
+    <string name="ov_batt">Baterai</string>
+    <string name="ov_current">Arus</string>
+    <string name="ov_voltage">Tegangan</string>
+    <string name="ov_net">Jaringan</string>
+    <string name="ov_procs">Aplikasi terberat</string>
+    <string name="f_batt">Baterai</string>
+    <string name="f_current">Arus</string>
+    <string name="f_voltage">Tegangan</string>
+    <string name="f_net">Jaringan</string>
+    <string name="f_hz">Refresh</string>
+    <string name="fl_order">Urutan baris</string>
+    <string name="fl_accent">Warna aksen</string>
+    <string name="ac_rose">Mawar</string>
+    <string name="ac_blue">Biru</string>
+    <string name="ac_green">Hijau</string>
+    <string name="ac_amber">Kuning</string>
+    <string name="ac_cyan">Sian</string>
+    <string name="ac_purple">Ungu</string>
+    <string name="fl_temp_panel">Panel suhu</string>
+    <string name="fl_temp_panel_desc">Semua sensor suhu, terpanas dulu</string>
+    <string name="fl_proc_panel">Panel aplikasi terberat</string>
+    <string name="fl_proc_panel_desc">Aplikasi yang paling banyak memakai CPU. Daftar proses hanya dibaca saat menyala</string>
 </resources>

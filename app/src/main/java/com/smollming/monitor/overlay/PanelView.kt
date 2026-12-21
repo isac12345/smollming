@@ -26,6 +26,8 @@ class PRow(val key: String, val label: String, val full: String, val short: Stri
 class PanelView(ctx: Context) : View(ctx) {
     var sizeSp = 11f
     var opacity = 80
+    /** Colour of arcs, bars and the sparkline. */
+    var accent = Color.rgb(239, 106, 126)
     var recLabel = "Record"
     /** Widest the panel may be, in pixels. 0 = screen width minus a small margin. It shrinks to fit when wider. */
     var maxWidthPx = 0
@@ -120,7 +122,7 @@ class PanelView(ctx: Context) : View(ctx) {
         q.style = Paint.Style.STROKE; q.strokeWidth = sw; q.strokeCap = Paint.Cap.ROUND
         rect.set(cx - d / 2f + sw / 2f, cy - d / 2f + sw / 2f, cx + d / 2f - sw / 2f, cy + d / 2f - sw / 2f)
         q.color = TRACK; c.drawArc(rect, 0f, 360f, false, q)
-        if (frac > 0f) { q.color = ACC; c.drawArc(rect, -90f, 360f * min(1f, frac), false, q) }
+        if (frac > 0f) { q.color = accent; c.drawArc(rect, -90f, 360f * min(1f, frac), false, q) }
         q.style = Paint.Style.FILL
     }
 
@@ -135,12 +137,12 @@ class PanelView(ctx: Context) : View(ctx) {
             if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
         }
         q.style = Paint.Style.STROKE; q.strokeWidth = u * 0.14f; q.strokeCap = Paint.Cap.ROUND; q.strokeJoin = Paint.Join.ROUND
-        q.color = ACC; c.drawPath(path, q)
+        q.color = accent; c.drawPath(path, q)
         q.style = Paint.Style.FILL
     }
 
     /** Short names for the compact looks. The list look uses the full words from the string resources. */
-    private fun ab(r: PRow): String = when (r.key) { "ram" -> "RAM"; "pwr" -> "PWR"; "tmp" -> "TMP"; else -> r.label }
+    private fun ab(r: PRow): String = when (r.key) { "ram" -> "RAM"; "pwr" -> "PWR"; "tmp" -> "TMP"; "batt" -> "BATT"; "cur" -> "CUR"; "volt" -> "VOLT"; "net" -> "NET"; "hz" -> "HZ"; else -> r.label }
 
     // ------------------------------------------------------------------ looks
 
@@ -273,7 +275,7 @@ class PanelView(ctx: Context) : View(ctx) {
             if (r.pct >= 0f) {
                 val bw = cwid - 1.0f * u
                 rr(c, x + 0.5f * u, y + 2.7f * u, bw, 0.22f * u, 0.11f * u, TRACK)
-                rr(c, x + 0.5f * u, y + 2.7f * u, max(0.22f * u, bw * (r.pct / 100f).coerceIn(0f, 1f)), 0.22f * u, 0.11f * u, ACC)
+                rr(c, x + 0.5f * u, y + 2.7f * u, max(0.22f * u, bw * (r.pct / 100f).coerceIn(0f, 1f)), 0.22f * u, 0.11f * u, accent)
             }
         }
         val by = h - pad - btnH
@@ -360,7 +362,6 @@ class PanelView(ctx: Context) : View(ctx) {
         val MONO: Typeface = Typeface.MONOSPACE
         val BOLD: Typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         val RED = Color.argb(235, 214, 69, 93)
-        val ACC = Color.rgb(239, 106, 126)
         val W60 = Color.argb(150, 255, 255, 255)
         val W70 = Color.argb(180, 255, 255, 255)
         val W30 = Color.argb(60, 255, 255, 255)

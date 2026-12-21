@@ -94,7 +94,7 @@ class MonitorService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         goForeground()
         if (intent?.action == ACTION_STOP) {
-            Prefs.ovPanel = false; Prefs.ovThread = false
+            Prefs.ovPanel = false; Prefs.ovThread = false; Prefs.ovTemp = false; Prefs.ovProc = false
             stopSelf()
             return START_NOT_STICKY
         }
@@ -113,7 +113,8 @@ class MonitorService : Service() {
         if (userHidden) { Monitor.need("service", null); return }
         Monitor.need(
             "service",
-            Needs(fps = Prefs.ovPanel, threads = Prefs.ovThread, fg = Prefs.ovPanel || Prefs.ovThread)
+            // The process list is only read while the busiest-apps panel is on (and on its own screen).
+            Needs(fps = Prefs.ovPanel, threads = Prefs.ovThread, procs = Prefs.ovProc, fg = Prefs.ovPanel || Prefs.ovThread)
         )
     }
 
@@ -171,18 +172,20 @@ class MonitorService : Service() {
         private const val CHANNEL = "monitor"
         private const val ACTION_STOP = "com.smollming.monitor.STOP"
         private const val ACTION_SHOW = "com.smollming.monitor.SHOW"
+        private fun anyPanel() = Prefs.ovPanel || Prefs.ovThread || Prefs.ovTemp || Prefs.ovProc
+
         private const val ACTION_ENSURE = "com.smollming.monitor.ENSURE"
 
         /** Start the service if the settings want it and it is not running. Does not touch the hidden state. */
         fun ensure(ctx: Context) {
-            if ((Prefs.ovPanel || Prefs.ovThread) && Settings.canDrawOverlays(ctx)) {
+            if (anyPanel() && Settings.canDrawOverlays(ctx)) {
                 ContextCompat.startForegroundService(ctx, Intent(ctx, MonitorService::class.java).setAction(ACTION_ENSURE))
             }
         }
 
         /** Start, refresh or stop the service so it matches the settings. */
         fun sync(ctx: Context) {
-            val want = Prefs.ovPanel || Prefs.ovThread
+            val want = anyPanel()
             val i = Intent(ctx, MonitorService::class.java)
             if (want && Settings.canDrawOverlays(ctx)) ContextCompat.startForegroundService(ctx, i) else ctx.stopService(i)
         }

@@ -291,4 +291,26 @@
     <string name="cap_net">Network speed</string>
     <string name="cap_refresh">Live refresh rate</string>
     <string name="rec_low01" formatted="false">0.1% low</string>
+    <string name="ov_batt">Battery</string>
+    <string name="ov_current">Current</string>
+    <string name="ov_voltage">Voltage</string>
+    <string name="ov_net">Network</string>
+    <string name="ov_procs">Busiest apps</string>
+    <string name="f_batt">Battery</string>
+    <string name="f_current">Current</string>
+    <string name="f_voltage">Voltage</string>
+    <string name="f_net">Network</string>
+    <string name="f_hz">Refresh</string>
+    <string name="fl_order">Row order</string>
+    <string name="fl_accent">Accent colour</string>
+    <string name="ac_rose">Rose</string>
+    <string name="ac_blue">Blue</string>
+    <string name="ac_green">Green</string>
+    <string name="ac_amber">Amber</string>
+    <string name="ac_cyan">Cyan</string>
+    <string name="ac_purple">Purple</string>
+    <string name="fl_temp_panel">Temperature panel</string>
+    <string name="fl_temp_panel_desc">Every temperature sensor, hottest first</string>
+    <string name="fl_proc_panel">Busiest apps panel</string>
+    <string name="fl_proc_panel_desc">Apps using the most CPU. Reads the process list only while on</string>
 </resources>

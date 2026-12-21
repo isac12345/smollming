@@ -48,6 +48,16 @@ object Prefs {
     var showRam by Pref("sh_ram", true)
     var showPower by Pref("sh_power", true)
     var showTemp by Pref("sh_temp", true)
+    var showBatt by Pref("sh_batt", false)
+    var showCurrent by Pref("sh_current", false)
+    var showVoltage by Pref("sh_voltage", false)
+    var showNet by Pref("sh_net", false)
+    var showHz by Pref("sh_hz", true)               // was part of the FPS group before it got its own switch
+    /** Order of the info panel groups, comma separated. Keys missing here are appended in the default order. */
+    var ovOrder by Pref("ov_order", "fps,cpu,gpu,ram,pwr,tmp")
+    var ovAccent by Pref("ov_accent", "rose")       // rose | blue | green | amber | cyan | purple
+    var ovTemp by Pref("ov_temp", false)            // separate panel with every temperature sensor
+    var ovProc by Pref("ov_proc", false)            // separate panel with the busiest apps
     var ovOpacity by Pref("ov_opacity", 80)
     var ovTextSize by Pref("ov_size", 11)
     var recordSec by Pref("rec_sec", 0)

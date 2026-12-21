@@ -56,7 +56,6 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     private var lastSnap: Snapshot? = null
     private var lastRec: RecState? = null
     private var mainOn = false
-    private var thrOn = false
 
     // An invisible full-screen window. Its measured size is what the drag limits must use,
     // because some ROMs report portrait metrics (sc=576x1280, rot=0) while the screen is really
@@ -89,9 +88,9 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
 
     private fun clampAll() {
         clampLp(panel, mainLp)
-        clampLp(thrTv, thrLp)
+        extras.forEach { clampLp(it.tv, it.lp) }
         if (mainOn) { try { wm.updateViewLayout(panel, mainLp) } catch (_: Exception) {} }
-        if (thrOn) { try { wm.updateViewLayout(thrTv, thrLp) } catch (_: Exception) {} }
+        extras.forEach { if (it.on) { try { wm.updateViewLayout(it.tv, it.lp) } catch (_: Exception) {} } }
     }
 
     /**
@@ -137,12 +136,41 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     private val hist = FloatArray(HIST)
     private var histN = 0
     private val mainLp = params("panel", dp(8), dp(90))
-    private val thrTv = TextView(ctx)
-    private val thrLp = params("thread", dp(8), dp(300))
+
+    /**
+     * A small read-only text window next to the main panel (busiest threads, temperatures, busiest apps).
+     * Same rules as the main panel: own saved position, hidden while Smollming is open, re-added when a ROM drops it.
+     */
+    private inner class TextPanel(val key: String, defY: Int, val enabled: () -> Boolean, val text: (Snapshot) -> String) {
+        val tv = TextView(ctx)
+        val lp = params(key, dp(8), defY)
+        val defaultY = defY
+        var on = false
+        fun attach() { attachTouch(tv, lp, key) { } }
+        fun sync() {
+            if (enabled()) {
+                style(tv)
+                tv.visibility = if (hiddenByApp) View.GONE else View.VISIBLE
+                if (!on) { try { wm.addView(tv, lp); on = true } catch (_: Exception) {} }
+            } else remove()
+        }
+        fun remove() { if (on) { try { wm.removeView(tv) } catch (_: Exception) {}; on = false } }
+        fun update(s: Snapshot) {
+            if (!enabled()) return
+            setText(tv, text(s)); fit(tv, lp, on, textWidth(tv))
+        }
+        fun lost() = enabled() && on && !tv.isAttachedToWindow
+    }
+
+    private val extras = listOf(
+        TextPanel("thread", dp(300), { Prefs.ovThread }) { threadPanelText(ctx, it) },
+        TextPanel("temp", dp(420), { Prefs.ovTemp }) { tempPanelText(ctx, it) },
+        TextPanel("proc", dp(540), { Prefs.ovProc }) { procPanelText(ctx, it) }
+    )
 
     init {
         attachTouch(panel, mainLp, "panel") { e -> onMainTap(e) }
-        attachTouch(thrTv, thrLp, "thread") { }
+        extras.forEach { it.attach() }
         probe.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
             val w = r - l
             val h = b - t
@@ -221,7 +249,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
 
     private fun applyVisibility() {
         val v = if (hiddenByApp) View.GONE else View.VISIBLE
-        panel.visibility = v; thrTv.visibility = v
+        panel.visibility = v; extras.forEach { it.tv.visibility = v }
     }
 
     /** Add or remove the windows to match the settings and re-apply their look. */
@@ -229,6 +257,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         ensureProbe()
         if (Prefs.ovPanel) {
             panel.sizeSp = Prefs.ovTextSize.toFloat(); panel.opacity = Prefs.ovOpacity
+            panel.accent = accentColor(Prefs.ovAccent)
             panel.recLabel = ctx.getString(R.string.ov_rec_btn)
             applyVisibility()
             if (!mainOn) { try { wm.addView(panel, mainLp); mainOn = true; animatePanel(panel, true); if (!quiet) Themes.playSfx(ctx, "float_show") } catch (_: Exception) {} }
@@ -238,19 +267,12 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
             mainOn = false
             if (!quiet) Themes.playSfx(ctx, "float_hide")
         }
-        if (Prefs.ovThread) {
-            style(thrTv)
-            applyVisibility()
-            if (!thrOn) { try { wm.addView(thrTv, thrLp); thrOn = true } catch (_: Exception) {} }
-        } else if (thrOn) {
-            try { wm.removeView(thrTv) } catch (_: Exception) {}
-            thrOn = false
-        }
+        extras.forEach { it.sync() }
     }
 
     fun removeAll() {
         if (mainOn) { try { wm.removeView(panel) } catch (_: Exception) {}; mainOn = false }
-        if (thrOn) { try { wm.removeView(thrTv) } catch (_: Exception) {}; thrOn = false }
+        extras.forEach { it.remove() }
         dropProbe()
     }
 
@@ -259,14 +281,14 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
 
     /** Some ROMs drop overlay windows silently. If a window we think is up is not attached, add it again. */
     fun ensureAttached() {
-        val lost = (Prefs.ovPanel && mainOn && !panel.isAttachedToWindow) || (Prefs.ovThread && thrOn && !thrTv.isAttachedToWindow)
+        val lost = (Prefs.ovPanel && mainOn && !panel.isAttachedToWindow) || extras.any { it.lost() }
         if (lost) reattach()
     }
 
     /** Called after a rotation: use the position saved for the new orientation, kept inside the screen. */
     fun onRotate() {
         moveToSaved(panel, mainLp, mainOn, "panel", dp(8), dp(90))
-        moveToSaved(thrTv, thrLp, thrOn, "thread", dp(8), dp(300))
+        extras.forEach { moveToSaved(it.tv, it.lp, it.on, it.key, dp(8), it.defaultY) }
     }
 
     private fun moveToSaved(v: View, lp: WindowManager.LayoutParams, on: Boolean, key: String, defX: Int, defY: Int) {
@@ -280,7 +302,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
 
     fun update(s: Snapshot, rec: RecState?) {
         if (Prefs.ovPanel) render(s, rec)
-        if (Prefs.ovThread) { setText(thrTv, threadPanelText(ctx, s)); fit(thrTv, thrLp, thrOn, textWidth(thrTv)) }
+        extras.forEach { it.update(s) }
     }
 
     private fun render(s: Snapshot, rec: RecState?) {
