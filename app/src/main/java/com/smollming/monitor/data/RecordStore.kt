@@ -69,6 +69,9 @@ object RecordStore {
         }
         return JSONObject().put("id", r.id).put("pkg", r.pkg).put("label", r.label)
             .put("start", r.startedAt).put("iv", r.intervalMs).put("samples", arr)
+            .put("threads", JSONArray().also { ta ->
+                for (t in r.threadStats) ta.put(JSONObject().put("n", t.name).put("a", t.avgPct.toDouble()).put("m", t.maxPct.toDouble()).put("c", t.samples))
+            })
     }
 
     private fun parse(s: String): Record {
@@ -80,7 +83,15 @@ object RecordStore {
             fun d(j: Int) = x.getDouble(j).toFloat()
             list.add(Sample(d(0), d(1), d(2), d(3).toInt(), d(4), d(5).toInt(), d(6), d(7).toInt(), d(8), d(9).toInt(), d(10)))
         }
-        return Record(o.getString("id"), o.getString("pkg"), o.getString("label"), o.getLong("start"), o.getInt("iv"), list)
+        // Older recordings have no "threads" entry.
+        val ts = ArrayList<ThreadStat>()
+        o.optJSONArray("threads")?.let { ta ->
+            for (i in 0 until ta.length()) {
+                val t = ta.getJSONObject(i)
+                ts.add(ThreadStat(0, t.optString("n"), t.optDouble("a").toFloat(), t.optDouble("m").toFloat(), t.optInt("c")))
+            }
+        }
+        return Record(o.getString("id"), o.getString("pkg"), o.getString("label"), o.getLong("start"), o.getInt("iv"), list, ts)
     }
 
     fun csv(r: Record): String {

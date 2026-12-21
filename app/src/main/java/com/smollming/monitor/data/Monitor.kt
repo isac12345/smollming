@@ -46,6 +46,11 @@ object Monitor {
     private var recStart = 0L
     private var recIv = 1000
     private var recLastFps = -1f
+    // Busiest threads while recording: per thread name the sum and peak of its CPU share. Only collected
+    // while recording, every second tick, so recording stays light (and Home never samples threads).
+    private class Acc(var sum: Float = 0f, var max: Float = 0f, var n: Int = 0)
+    private val recThreads = HashMap<String, Acc>()
+    private var recThreadTicks = 0
 
     /** Sampling pauses while the screen is off. */
     fun setScreen(on: Boolean) { screenOn = on }
@@ -80,7 +85,7 @@ object Monitor {
             val n = Needs(
                 procs = vals.any { it.procs },
                 fps = vals.any { it.fps } || rec,
-                threads = vals.any { it.threads },
+                threads = vals.any { it.threads } || (rec && tick % 2 == 0),
                 fg = vals.any { it.fg } || rec,
                 engine = vals.any { it.engine },
                 caps = vals.any { it.caps },
@@ -123,6 +128,14 @@ object Monitor {
             return
         }
         val fpsNow = recLastFps
+        if (s.threads.isNotEmpty()) {
+            recThreadTicks++
+            for (t in s.threads) {
+                val a = recThreads.getOrPut(t.name) { Acc() }
+                a.sum += t.cpuPct; a.n++
+                if (t.cpuPct > a.max) a.max = t.cpuPct
+            }
+        }
         recSamples.add(Sample(
             t, fpsNow, s.frameMs ?: (if (fpsNow > 0f) 1000f / fpsNow else 0f), s.jank ?: 0, s.cpuPct ?: 0f,
             s.clusters.maxOfOrNull { it.freqMhz ?: 0 } ?: 0, s.gpuPct ?: 0f, s.gpuMhz ?: 0,
@@ -141,6 +154,7 @@ object Monitor {
         val fg = snapshot.value.fgPackage
         if (fg == null || fg == app.packageName) { events.tryEmit(Event.NO_TARGET); return }
         recSamples.clear(); recLastFps = -1f
+        recThreads.clear(); recThreadTicks = 0
         recPkg = fg; recLabel = appLabel(app, fg); recIv = Prefs.intervalMs
         recStart = SystemClock.elapsedRealtime()
         recording.value = RecState(fg, recLabel, recStart, 0)
@@ -155,8 +169,13 @@ object Monitor {
         Themes.playSfx(app, "record_stop")
         val samples = ArrayList(recSamples)
         recSamples.clear()
+        // A thread that was not in the busiest list at a tick counts as 0 for that tick, so the average is not inflated.
+        val threadStats = if (recThreadTicks == 0) emptyList() else recThreads.map { (name, a) ->
+            ThreadStat(0, name, a.sum / recThreadTicks, a.max, a.n)
+        }.sortedByDescending { it.avgPct }.take(6)
+        recThreads.clear(); recThreadTicks = 0
         if (samples.size < 3) { events.tryEmit(Event.TOO_SHORT); return }
-        RecordStore.add(Record(UUID.randomUUID().toString(), recPkg, recLabel, System.currentTimeMillis(), recIv, samples))
+        RecordStore.add(Record(UUID.randomUUID().toString(), recPkg, recLabel, System.currentTimeMillis(), recIv, samples, threadStats))
         events.tryEmit(Event.SAVED)
     }
 }

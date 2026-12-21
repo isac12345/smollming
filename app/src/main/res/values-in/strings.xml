@@ -313,4 +313,9 @@
     <string name="fl_temp_panel_desc">Semua sensor suhu, terpanas dulu</string>
     <string name="fl_proc_panel">Panel aplikasi terberat</string>
     <string name="fl_proc_panel_desc">Aplikasi yang paling banyak memakai CPU. Daftar proses hanya dibaca saat menyala</string>
+    <string name="rec_warnings">Peringatan</string>
+    <string name="rec_warn_temp">Suhu mencapai %1$d °C</string>
+    <string name="rec_warn_gpu">Beban GPU mencapai %1$d%%</string>
+    <string name="rec_threads">Thread terberat</string>
+    <string name="rec_threads_hint">Rata-rata / puncak pemakaian CPU aplikasi selama rekaman.</string>
 </resources>

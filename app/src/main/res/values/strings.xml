@@ -313,4 +313,9 @@
     <string name="fl_temp_panel_desc">Every temperature sensor, hottest first</string>
     <string name="fl_proc_panel">Busiest apps panel</string>
     <string name="fl_proc_panel_desc">Apps using the most CPU. Reads the process list only while on</string>
+    <string name="rec_warnings">Warnings</string>
+    <string name="rec_warn_temp">Temperature reached %1$d °C</string>
+    <string name="rec_warn_gpu">GPU load reached %1$d%%</string>
+    <string name="rec_threads">Busiest threads</string>
+    <string name="rec_threads_hint">Average / peak CPU share of the app during the recording.</string>
 </resources>

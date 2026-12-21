@@ -217,6 +217,24 @@ fun RecordsScreen() {
                     ListRow(clock(d.first), value = String.format(Locale.US, "%.0f fps", d.second), divider = i > 0)
                 }
             }
+            // Warnings come straight from the recorded peaks. The saved temperature is the chip's, or the battery's
+            // when the chip does not report one, so the text only says "temperature".
+            val maxTemp = rec.samples.maxOfOrNull { it.temp } ?: 0f
+            val maxGpu = rec.samples.maxOfOrNull { it.gpu } ?: 0f
+            val warns = ArrayList<String>()
+            if (maxTemp >= 80f) warns.add(stringResource(R.string.rec_warn_temp, Math.round(maxTemp)))
+            if (maxGpu >= 95f) warns.add(stringResource(R.string.rec_warn_gpu, Math.round(maxGpu)))
+            if (warns.isNotEmpty()) {
+                SectionLabel(stringResource(R.string.rec_warnings))
+                warns.forEach { Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 3.dp)) }
+            }
+            if (rec.threadStats.isNotEmpty()) {
+                SectionLabel(stringResource(R.string.rec_threads))
+                rec.threadStats.forEachIndexed { i, t ->
+                    ListRow(t.name, value = String.format(Locale.US, "%.0f%% / %.0f%%", t.avgPct, t.maxPct), divider = i > 0)
+                }
+                Text(stringResource(R.string.rec_threads_hint), fontSize = 12.sp, color = muted)
+            }
             Gap(16)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
