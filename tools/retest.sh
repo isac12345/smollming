@@ -1,6 +1,7 @@
 #!/system/bin/sh
 # One-command retest of the remaining phone checks. Run as root:
 #   su -c "sh retest.sh [package-to-record]"      (default: the launcher, swiped to make frames)
+#   su -c "sh retest.sh notif"                    (only hold-to-hide + the notification "Show" button, < 1 min)
 # Takes about 4 minutes. Screen must be on and unlocked; do not touch it until "DENGARKAN" appears.
 # Results: /sdcard/laporan/smollming/retest/ (hasil.txt, screenshots, window positions, CSV).
 # It changes settings for the test and puts them back at the end. Only the fake record it creates is deleted.
@@ -10,6 +11,7 @@ D=/data/data/$P
 XML=$D/shared_prefs/smollming.xml
 REC=$D/files/records
 OUT=/sdcard/laporan/smollming/retest
+[ "$1" = notif ] && OUT=$OUT-notif      # keep the results of the full run
 T=/data/local/tmp/smoll_retest
 FAKE=uji-80c
 
@@ -120,6 +122,59 @@ check_layout() {
     else bad "$name: panel=$n (harus 3) keluar_layar=$out tumpang_tindih=$over"; fi
 }
 
+# "x1 y1 x2 y2" of the first node in the last UI dump that matches the extended regex
+bounds_of() {
+    tr '>' '\n' 2>/dev/null < "$T/ui.xml" | grep -E "$1" |
+        sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p'
+}
+# Open a collapsed notification: tap the expand arrow on the same row as the Smollming text
+expand_notif() {
+    dump_ui
+    set -- $(bounds_of 'text="(Smollming|Pemantau melayang[^"]*|Floating monitor[^"]*)"' | head -n 1)
+    [ $# = 4 ] || return 1
+    row=$((($2 + $4) / 2))
+    set -- $(bounds_of 'resource-id="[^"]*expand_button[^"]*"|content-desc="(Expand|Luaskan|Perluas)[^"]*"' |
+        while read -r a b c d; do
+            dy=$((((b + d) / 2) - row)); [ $dy -lt 0 ] && dy=$((0 - dy))
+            [ $dy -le 90 ] && echo "$dy $a $b $c $d"
+        done | sort -n | head -n 1)
+    [ $# = 5 ] || return 1
+    input tap $((($2 + $4) / 2)) $((($3 + $5) / 2)); sleep 1
+}
+# Hold the panel at "x1 y1 x2 y2" until everything hides, then bring it back from the notification
+hold_and_show() {
+    x=$((($1 + $3) / 2)); y=$((($2 + $4) / 2))
+    input swipe $x $y $x $y 1200; sleep 3
+    n=$(panels 540 1200 | grep -c .)
+    [ "$n" = 0 ] && ok "tahan: semua panel hilang" || { bad "tahan: masih ada $n panel"; shot 5-tahan; }
+    cmd statusbar expand-notifications; sleep 2
+    found=0
+    if tap_text "Show|SHOW|Tampilkan|TAMPILKAN"; then found=1
+    elif expand_notif && tap_text "Show|SHOW|Tampilkan|TAMPILKAN"; then found=1
+    fi
+    if [ $found = 1 ]; then
+        cmd statusbar collapse; sleep 4
+        n=$(panels 540 1200 | grep -c .)
+        [ "$n" -ge 1 ] && ok "notifikasi Tampilkan: panel kembali ($n)" || bad "notifikasi Tampilkan ditekan tapi panel tidak kembali"
+    else
+        shot 5-notifikasi; dump_ui; cp "$T/ui.xml" "$OUT/5-notifikasi.xml"
+        bad "tombol Tampilkan tidak ketemu di notifikasi (lihat 5-notifikasi.png dan .xml)"
+    fi
+    cmd statusbar collapse
+}
+
+if [ "$1" = notif ]; then
+    appops set $P SYSTEM_ALERT_WINDOW allow
+    pm grant $P android.permission.POST_NOTIFICATIONS >/dev/null 2>&1
+    am force-stop $P
+    pref boolean ov_panel true
+    open_app; go_home; sleep 3
+    set -- $(panels 540 1200 | head -n 1)
+    if [ $# = 4 ]; then hold_and_show "$@"; else bad "tidak ada panel terlihat"; fi
+    say "Selesai. Lulus=$(grep -c '^LULUS' "$OUT/hasil.txt")  Gagal=$(grep -c '^GAGAL' "$OUT/hasil.txt")  Folder: $OUT"
+    exit 0
+fi
+
 say "Retest Smollming $(date '+%F %T')  versi=$(dumpsys package $P | grep -m1 versionName | tr -d ' ')"
 logcat -c
 appops set $P SYSTEM_ALERT_WINDOW allow
@@ -202,32 +257,7 @@ if [ $# = 4 ]; then
     else
         bad "drag: panel tidak pindah atau posisi tidak tersimpan"; shot 5-drag; set -- $(text_panel)
     fi
-    x=$((($1 + $3) / 2)); y=$((($2 + $4) / 2))
-    input swipe $x $y $x $y 1200; sleep 3
-    n=$(panels 540 1200 | grep -c .)
-    [ "$n" = 0 ] && ok "tahan: semua panel hilang" || { bad "tahan: masih ada $n panel"; shot 5-tahan; }
-    cmd statusbar expand-notifications; sleep 2
-    found=0
-    if tap_text "Show|SHOW|Tampilkan|TAMPILKAN"; then found=1
-    else
-        # collapsed notification: drag it down to show its buttons
-        dump_ui
-        b=$(tr '>' '\n' 2>/dev/null < "$T/ui.xml" | grep -E 'text="(Smollming|Pemantau melayang[^"]*|Floating monitor[^"]*)"' | head -n 1 |
-            sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p')
-        if [ -n "$b" ]; then
-            set -- $b
-            input swipe $((($1 + $3) / 2)) $((($2 + $4) / 2)) $((($1 + $3) / 2)) $((($2 + $4) / 2 + 300)) 300; sleep 1
-            tap_text "Show|SHOW|Tampilkan|TAMPILKAN" && found=1
-        fi
-    fi
-    if [ $found = 1 ]; then
-        cmd statusbar collapse; sleep 4
-        n=$(panels 540 1200 | grep -c .)
-        [ "$n" -ge 1 ] && ok "notifikasi Tampilkan: panel kembali ($n)" || bad "notifikasi Tampilkan ditekan tapi panel tidak kembali"
-    else
-        shot 5-notifikasi; bad "tombol Tampilkan tidak ketemu di notifikasi (lihat 5-notifikasi.png)"
-    fi
-    cmd statusbar collapse
+    hold_and_show "$@"
 else
     bad "drag/tahan: tidak ada panel terlihat"
 fi
