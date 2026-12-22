@@ -1,7 +1,37 @@
 # Smollming
 
-Read-only phone monitor for Android: memory, CPU, GPU, battery, temperature, FPS, with floating
-panels on top of other apps. It never changes any system setting or tweak.
+Read-only phone monitor for Android games: FPS, CPU, GPU, memory, temperature and battery, with
+floating panels on top of other apps. It never changes any system setting or tweak, and it never
+shows a made-up number: a value it cannot read is left out or shown as `N/A`.
+
+## Features
+
+- **Real FPS** from SurfaceFlinger, with frame time, average, 1% and 0.1% low (needs root or Shizuku).
+- **Floating panels**: a main panel in six styles, plus optional busy-threads, temperature and
+  busiest-apps panels.
+- **Recordings** with charts, 1% / 0.1% / 5% low, stutters, warnings and CSV export.
+- **Phone detail**: processes and threads, every temperature sensor, battery, phone specs.
+- **Suoming theme** (fan theme, credits in Settings > About) with Japanese voice lines as
+  tap sounds.
+- Sampling engine in Rust (`smollming-core`, `smollmingd`); Kotlin is only UI and service.
+
+Download the APK from [Releases](https://github.com/isac12345/smollming/releases). Android 8.0 or
+newer, **arm64-v8a only**.
+
+## Install
+
+1. Download `Smollming.apk` from the latest release and open it (allow installs from that source).
+   With root: copy it to `/data/local/tmp/` and run `pm install -r /data/local/tmp/Smollming.apk`.
+2. Open Smollming and pick **Settings > Data access**: Root or Shizuku.
+   - **Root (KernelSU):** allow Smollming in the KernelSU manager, then press "Check root".
+     This is the path tested on a phone.
+   - **Shizuku:** install and start Shizuku, then press "Allow". Not tested on the test phone.
+3. Allow **display over other apps** (floating panels) and **notifications** (the Tab Floating
+   page asks for both).
+
+Every CI build is signed with the same public debug key, so a newer build installs over an older
+one. If Android refuses because of a different signature, uninstall first (this deletes saved
+recordings). The key is public, so only install APKs from this repository.
 
 ## Requirements
 
@@ -33,37 +63,69 @@ Pick the access level under Settings > Data access. Root also unlocks the game b
 
 There is no internet permission and no analytics. Nothing leaves the phone.
 
-## Screens
+## How to use each tab
 
-- **Home**: banner, a "Last opened" card (app, FPS, game booster status), and tiles for Memory,
-  CPU, GPU and Battery. Tap a tile for detail (per-core bars, speed limits, swap and zram). The
-  process and thread list lives on its own page, not here.
-- **Floating**: one draggable panel. Tap to switch between the FPS pill and the info view, which
-  has the Record button. Hold to hide it; the notification brings it back. Six panel styles (List,
-  Bar, Cards, Rings, Graph, Mini), each with a live preview. The busy-threads panel is separate and
-  has its own switch. Panels hide while the app window is open, stay inside the screen, remember
-  their spot per orientation, and are re-added when the screen turns on or unlocks. Settings >
-  "Keep running" asks Android not to close the app in the background.
-- **FPS**: summary tiles, a filter per game, one card per recording. Detail view has a ring, an
-  area chart you can touch to read any point, 1% and 5% low, stutters, slowest moments, and CSV
-  export.
-- **Settings**: data access, permissions, the "This phone" check, language, theme, wallpaper,
-  update speed (1/2/3 s), FPS method (Auto / Light / Detail), and battery power calibration
-  (display only).
+- **Home**: last opened app with FPS and game booster status, and tiles for Memory, CPU, GPU and
+  Battery (tap a tile for detail). Below them: Processes & threads, Temperature, and Phone specs.
+- **Floating**: preview, panel style, which panels are on, fields and their order, accent colour,
+  opacity, text size and recording length.
+  - Tap the panel to switch between the FPS pill and the info view; the info view has the Record
+    button. Tap the red pill to stop recording.
+  - Drag to move. Positions are remembered per orientation; panels you never moved arrange
+    themselves so they do not overlap.
+  - Hold to hide all panels. "Show" in the notification brings them back.
+  - Panels hide while Smollming is open, except on this tab. They stay inside the screen and are
+    re-added when the screen turns on or unlocks. Settings > "Keep running" asks Android not to
+    close the app in the background.
+- **FPS**: one card per recording and a filter per app. The detail view has a chart you can touch,
+  1% / 0.1% / 5% low, stutters, slowest moments, warnings (temperature 80 °C or more, GPU 95% or
+  more), thread statistics, CSV export and delete. 0.1% low needs at least 1000 frames.
+- **Settings**: data access, permissions, the "This phone" check, language (English, Indonesian),
+  theme, wallpaper, update speed (1/2/3 s), FPS method (Auto / Light / Detail), battery power
+  calibration (display only), start on boot, and About (character, sound effects on/off, Standard
+  or Mixed voice lines, credits).
 
-## Build
+## Build (GitHub Actions)
 
-JDK 17 and Gradle 8.10+. There is no wrapper jar in the repo.
+Builds are made by [`.github/workflows/build.yml`](.github/workflows/build.yml), not on the phone.
+It runs on pushes to `main` and `rombak/**`, on pull requests, on `v*` tags, and by hand
+(Actions > Build APK > Run workflow).
+
+Steps: `cargo fmt --check`, `clippy -D warnings`, `cargo test`, JNI and GPU script checks, the
+Rust release build for arm64, `gradle assembleRelease`, and a check of the APK contents. The APK
+is uploaded as the `Smollming-apk` artifact:
 
 ```
-gradle assembleRelease
+gh run download <run-id> -n Smollming-apk
 ```
 
-The APK lands in `app/build/outputs/apk/release/app-release.apk`. Release builds are what you want
-to install: debug builds make the Compose UI noticeably slower.
+**New release:** raise `versionName` and `versionCode` in `app/build.gradle.kts`, add a
+`## <versionName>` section to `CHANGELOG.md`, commit, then push the tag:
 
-GitHub Actions builds on every push to main and uploads the result as the `Smollming-apk`
-artifact. Push a tag like `v1.0.0` and the workflow also attaches the APK to a release.
+```
+git tag v<versionName> && git push origin v<versionName>
+```
+
+The workflow stops if the tag does not match `versionName`, and otherwise publishes the release
+with the APK and that changelog section.
+
+A local build needs JDK 17, Gradle 8.10+ (no wrapper jar in the repo), the Android NDK and Rust:
+`gradle assembleRelease` alone does not build the two native libraries (see the workflow).
+
+## Test status
+
+Version 1.1.0 was checked on one phone (itel, Android 14, KernelSU root, animator scale 0,
+540x1200) with `tools/retest.sh`: panel layout in portrait and landscape, rotation, recording,
+drag, hold to hide, notification "Show", temperature warning (with a test record, not real heat),
+CSV export, processes and threads, and no crash or ANR in logcat.
+
+```
+su -c "sh retest.sh"          # full run, about 4 minutes
+su -c "sh retest.sh notif"    # only hold-to-hide and the notification button
+```
+
+Not covered: Shizuku, other phones and screen sizes. Whether the tap sounds are pleasant and loud
+enough is a matter of taste that a script cannot judge.
 
 ## Built to stay light
 
@@ -93,6 +155,10 @@ and never as a fake 0.
 
 ## Layout
 
+    rust/smollming-core   parsing, statistics, FPS, easing, theme loading (unit tested)
+    rust/smollmingd       read-only, single-thread sampling daemon
+    rust/smollming-jni    hand-written JNI bridge
+    tools/                checks and on-phone test scripts
     app/src/main/java/com/smollming/monitor/
       core/     Prefs, UiState, AppState, locale and helpers
       access/   ShellSession (persistent shell), Access (Basic / Shizuku / Root)
