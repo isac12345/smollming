@@ -32,7 +32,11 @@ object Prefs {
 
     var language by Pref("lang", "system")          // system | en | in
     var theme by Pref("theme", "system")            // system | light | dark
+    var themeId by Pref("theme_id", "suoming")      // folder in assets/themes
     var wallpaper by Pref("wallpaper", true)
+    /** Short theme sounds for app actions (panel show/hide, recording, buttons). */
+    var sfx by Pref("sfx", true)
+    var sfxPack by Pref("sfx_pack", "standard")      // standard | mix (random short lines for taps)
     var accessMode by Pref("access", "basic")       // basic | shizuku | root
     var onboarded by Pref("onboarded", false)
     var intervalMs by Pref("interval", 2000)
@@ -45,6 +49,16 @@ object Prefs {
     var showRam by Pref("sh_ram", true)
     var showPower by Pref("sh_power", true)
     var showTemp by Pref("sh_temp", true)
+    var showBatt by Pref("sh_batt", false)
+    var showCurrent by Pref("sh_current", false)
+    var showVoltage by Pref("sh_voltage", false)
+    var showNet by Pref("sh_net", false)
+    var showHz by Pref("sh_hz", true)               // was part of the FPS group before it got its own switch
+    /** Order of the info panel groups, comma separated. Keys missing here are appended in the default order. */
+    var ovOrder by Pref("ov_order", "fps,cpu,gpu,ram,pwr,tmp")
+    var ovAccent by Pref("ov_accent", "rose")       // rose | blue | green | amber | cyan | purple
+    var ovTemp by Pref("ov_temp", false)            // separate panel with every temperature sensor
+    var ovProc by Pref("ov_proc", false)            // separate panel with the busiest apps
     var ovOpacity by Pref("ov_opacity", 80)
     var ovTextSize by Pref("ov_size", 11)
     var recordSec by Pref("rec_sec", 0)
@@ -54,6 +68,7 @@ object Prefs {
     var bootStart by Pref("boot", false)
     var fpsMethod by Pref("fps_method", "auto")     // auto | light | detail
 
+    fun hasPos(k: String) = sp.contains("x_$k")
     fun posX(k: String, d: Int) = sp.getInt("x_$k", d)
     fun posY(k: String, d: Int) = sp.getInt("y_$k", d)
     fun setPos(k: String, x: Int, y: Int) { sp.edit().putInt("x_$k", x).putInt("y_$k", y).apply() }

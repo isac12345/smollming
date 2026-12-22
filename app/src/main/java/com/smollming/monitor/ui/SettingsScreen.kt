@@ -5,23 +5,18 @@ import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +38,7 @@ import com.smollming.monitor.core.Prefs
 import com.smollming.monitor.core.UiState
 import com.smollming.monitor.core.findActivity
 import com.smollming.monitor.data.DeviceInfo
+import com.smollming.monitor.data.Monitor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -109,11 +105,10 @@ fun AccessPanel() {
 @Composable
 fun SettingsScreen() {
     var device by rememberSaveable { mutableStateOf(false) }
-    AnimatedContent(
-        targetState = device,
-        transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(100)) },
-        label = "settings"
-    ) { d -> if (d) DeviceScreen { device = false } else SettingsMain { device = true } }
+    // Settings stays quiet: no button sounds here (the sound switch itself is the only audio control).
+    CompositionLocalProvider(LocalButtonSound provides false) {
+        ScreenSwitch(device) { d -> if (d) DeviceScreen { device = false } else SettingsMain { device = true } }
+    }
 }
 
 @Composable
@@ -196,14 +191,18 @@ private fun SettingsMain(onDevice: () -> Unit) {
             trailing = { Text("  \u203A", color = muted) }
         )
         Gap(16)
+        AboutTheme()
+        Gap(8)
         Text(stringResource(R.string.about_text), fontSize = 12.sp, color = muted)
         Text(stringResource(R.string.about_version, BuildConfig.VERSION_NAME), fontSize = 12.sp, color = muted)
     }
 }
 
 @Composable
-private fun DeviceScreen(onBack: () -> Unit) {
+fun DeviceScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
+    val snap by Monitor.snapshot.collectAsStateWithLifecycle()
+    val specs = remember { DeviceInfo.specs(ctx) }
     var caps by remember { mutableStateOf<List<Pair<Int, Int>>?>(null) }
     var run by remember { mutableStateOf(0) }
     LaunchedEffect(run) {
@@ -218,9 +217,15 @@ private fun DeviceScreen(onBack: () -> Unit) {
         Text(stringResource(R.string.st_phone), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
         Gap(8)
         DeviceInfo.basics(ctx).forEach { KV(stringResource(it.first), it.second) }
+        specs.forEach { KV(stringResource(it.first), it.second) }
+        if (snap.clusters.isNotEmpty()) {
+            KV(stringResource(R.string.specs_clusters), snap.clusters.joinToString(" + ") { it.cores.toString() })
+        }
+        if (snap.sensors.isNotEmpty()) KV(stringResource(R.string.specs_sensors), snap.sensors.size.toString())
         SectionLabel(stringResource(R.string.dev_support))
         if (list == null) {
-            Text(stringResource(R.string.dev_checking), color = muted, modifier = Modifier.padding(vertical = 10.dp))
+            Text(stringResource(R.string.dev_checking), color = muted, modifier = Modifier.padding(top = 10.dp))
+            LoadingDots()
         } else {
             list.forEachIndexed { i, (label, status) ->
                 ListRow(
@@ -243,3 +248,38 @@ private fun DeviceScreen(onBack: () -> Unit) {
     }
 }
 
+
+/** Theme picker, voice lines and the theme's CREDITS.txt. The credits are always reachable from here. */
+@Composable
+private fun AboutTheme() {
+    val ctx = LocalContext.current
+    val cur = Themes.current ?: return
+    val all = remember { Themes.list(ctx) }
+    var showCredits by remember { mutableStateOf(false) }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    SectionLabel(stringResource(R.string.st_about))
+    if (all.size > 1) {
+        SettingRow(stringResource(R.string.st_character), cur.name) {
+            Chips(all.map { it.id to it.name }, cur.id) { Themes.select(ctx, it) }
+        }
+    } else {
+        KV(stringResource(R.string.st_character), cur.name)
+    }
+    var sfx by remember { mutableStateOf(Prefs.sfx) }
+    SwitchRow(stringResource(R.string.st_sfx), stringResource(R.string.st_sfx_sub), checked = sfx, divider = false) {
+        sfx = it; Prefs.sfx = it
+    }
+    if (sfx) {
+        var pack by remember { mutableStateOf(Prefs.sfxPack) }
+        Chips(listOf("standard" to stringResource(R.string.sfx_standard), "mix" to stringResource(R.string.sfx_mix)), pack) {
+            pack = it; Prefs.sfxPack = it
+        }
+    }
+    TextButton(onClick = { showCredits = !showCredits }) {
+        Text(stringResource(if (showCredits) R.string.st_credits_hide else R.string.st_credits))
+    }
+    Appear(showCredits) {
+        val text = remember(cur.id) { Themes.credits(ctx) }
+        Text(text, fontSize = 12.sp, color = muted, modifier = Modifier.padding(bottom = 6.dp))
+    }
+}

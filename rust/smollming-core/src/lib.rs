@@ -1,4 +1,11 @@
-//! Zero-dependency fast parsers and calculators for Smollming.
+//! Zero-dependency engine for Smollming: parsers, FPS math, statistics, ring buffer,
+//! theme schema and motion tokens. All sampling and statistics logic lives here, not in Kotlin.
+
+pub mod fps;
+pub mod motion;
+pub mod ring;
+pub mod stats;
+pub mod theme;
 
 /// CPU delta snapshot for a single logical line (`cpu`, `cpu0`, ...).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -66,7 +73,9 @@ impl MemInfo {
             let mut it = line.split_ascii_whitespace();
             let Some(key) = it.next() else { continue };
             let Some(val_str) = it.next() else { continue };
-            let Ok(val) = val_str.parse::<u64>() else { continue };
+            let Ok(val) = val_str.parse::<u64>() else {
+                continue;
+            };
             match key {
                 "MemTotal:" => out.mem_total_kb = val,
                 "MemFree:" => out.mem_free_kb = val,
@@ -97,8 +106,8 @@ pub fn normalize_gpu_mhz(raw: u64) -> u64 {
 pub fn is_bad_gpu_node(name: &str) -> bool {
     const BAD: &[&str] = &[
         "cpu", "ddr", "dram", "dmc", "bus", "mif", "int", "cam", "npu", "apu", "vpu", "dsu",
-        "llcc", "cci", "memlat", "bw", "mmc", "ufs", "sdhci", "dpu", "isp", "mfc", "venc",
-        "vdec", "noc", "fsys", "disp", "aud", "modem", "dsp",
+        "llcc", "cci", "memlat", "bw", "mmc", "ufs", "sdhci", "dpu", "isp", "mfc", "venc", "vdec",
+        "noc", "fsys", "disp", "aud", "modem", "dsp",
     ];
     let lower = name.to_ascii_lowercase();
     BAD.iter().any(|k| lower.contains(k))
@@ -107,8 +116,8 @@ pub fn is_bad_gpu_node(name: &str) -> bool {
 /// Returns `true` if a devfreq node name explicitly mentions GPU hardware.
 pub fn is_gpu_node_name(name: &str) -> bool {
     const GOOD: &[&str] = &[
-        "gpu", "mali", "kgsl", "g3d", "bifrost", "valhall", "sgpu", "powervr", "adreno",
-        "xclipse", "mfg",
+        "gpu", "mali", "kgsl", "g3d", "bifrost", "valhall", "sgpu", "powervr", "adreno", "xclipse",
+        "mfg",
     ];
     let lower = name.to_ascii_lowercase();
     GOOD.iter().any(|k| lower.contains(k))

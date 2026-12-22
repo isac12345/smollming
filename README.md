@@ -112,3 +112,30 @@ this without a phone using fake sysfs trees:
 ```
 bash tools/test_gpu.sh
 ```
+
+## FPS accuracy (method and limits)
+
+Two sources, both from SurfaceFlinger, both read by the Rust daemon (`smollmingd`):
+
+- **System frame counter** (`service call SurfaceFlinger 1013`): the headline FPS when it exists. **It does not exist on every Android: on Android 14 the call often fails** (`Parcel(Error: ... No such file or directory)`). The daemon tries it, and after 3 failures in a row stops calling it for the rest of its life (no failed process is spawned every second).
+- **Layer frame times** (`dumpsys SurfaceFlinger --latency <layer>`): real present timestamps of the app layer. These give frame time, average, 1% low, 0.1% low and jank, and they become the headline FPS when the counter is not available.
+
+What each mode does:
+
+| mode | counter works | counter missing (Android 14) |
+|---|---|---|
+| auto | headline from the counter, frame stats from the layer | headline and frame stats from the layer |
+| light | counter only, nothing else is read | **falls back to the layer read** (same cost as detail), marked `light-fallback`; it never silently shows nothing |
+| detail | layer only | layer only |
+
+Rules that keep the number honest:
+
+- Low = 1000 / mean frame time of the slowest 1% (0.1%) of frames in the last 60 s. Fewer than 100 frames (1000 for 0.1%) means the value is **not shown**, never a guess.
+- **No stale number.** A failed reading may repeat the previous value for one poll (about 1 s); after that it is dropped. When no new frame arrives the daemon reports *idle* at once and the app shows no FPS (a recording stores that moment as 0 FPS, because it is a real zero). The number comes back at the first poll that has frames again.
+- Changing the app in front clears all numbers of the old app. A layer that disappeared, was recreated (even with a restarted clock) or stopped drawing while another window of the same app draws is looked up again, at most once every 5 polls.
+- With several windows of one app the layer that is really drawing wins (`SurfaceView(BLAST)` first, then `SurfaceView`, then `BLAST`).
+- The latency dump holds 127 frames. If a poll is too slow for the frame rate and frames were lost, the daemon restarts the run instead of showing one fake long frame, and reports `MISSED`.
+- Without root or Shizuku the data is not readable: FPS is N/A and the app says so.
+- The daemon runs at nice 10, exits after 90 s without commands, and does nothing while the screen is off.
+
+Check it on your phone: `tools/fps_accuracy.sh <package> [seconds]` measures auto and detail one after the other. The reference is the system counter if there is one; otherwise it counts the layer's present timestamps itself (then it checks the daemon's math and layer handling, not an independent sensor, and says so). Exit code 0 = within 1.5 FPS, 1 = mismatch, 2 = usage, 3 = nothing to compare with. Overlay cost: `tools/overlay_cost.sh off` and `tools/overlay_cost.sh on`.

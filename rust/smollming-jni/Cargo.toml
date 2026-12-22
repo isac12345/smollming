@@ -1,0 +1,12 @@
+[package]
+name = "smollming-jni"
+version = "0.1.0"
+edition = "2021"
+description = "Thin JNI bridge: motion tokens, easing and recording statistics for the Kotlin shell"
+
+[lib]
+name = "smollming_jni"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+smollming-core = { path = "../smollming-core" }

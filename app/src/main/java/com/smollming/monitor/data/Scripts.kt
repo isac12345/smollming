@@ -14,10 +14,11 @@ object Scripts {
     lateinit var engine: String
     lateinit var caps: String
     lateinit var mem: String
+    lateinit var battery: String
 
     fun load(ctx: Context) {
         base = read(ctx, "base"); therm = read(ctx, "therm"); procs = read(ctx, "procs"); fg = read(ctx, "fg")
-        topo = read(ctx, "topo"); cmdline = read(ctx, "cmdline"); gpu = read(ctx, "gpu"); engine = read(ctx, "engine"); caps = read(ctx, "caps"); mem = read(ctx, "mem")
+        topo = read(ctx, "topo"); cmdline = read(ctx, "cmdline"); gpu = read(ctx, "gpu"); engine = read(ctx, "engine"); caps = read(ctx, "caps"); mem = read(ctx, "mem"); battery = read(ctx, "battery")
     }
 
     private fun read(ctx: Context, n: String): String =

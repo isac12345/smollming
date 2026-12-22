@@ -49,7 +49,59 @@ object MemReader {
     }
 }
 
+class BatteryData(
+    val health: Int?, val tech: String?, val cycles: Int?, val fullMah: Int?, val designMah: Int?
+)
+
+/** Battery details that do not change every second. Read-only; every field is null when the phone does not say. */
+object BatteryReader {
+    /** A phone that reports more charge cycles than this is not telling the truth (one phone said 153746): shown as N/A. */
+    private const val SANE_CYCLES = 5000
+
+    fun read(ctx: Context): BatteryData {
+        val bi = ctx.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        val health = bi?.getIntExtra(android.os.BatteryManager.EXTRA_HEALTH, 0)?.takeIf { it > 1 }
+        val tech = bi?.getStringExtra(android.os.BatteryManager.EXTRA_TECHNOLOGY)?.takeIf { it.isNotBlank() }
+        var cycles: Int? = null
+        if (Build.VERSION.SDK_INT >= 34) {
+            cycles = bi?.getIntExtra(android.os.BatteryManager.EXTRA_CYCLE_COUNT, -1)?.takeIf { it in 0..SANE_CYCLES }
+        }
+        val sec = parseSections(Access.session().exec(Scripts.battery, 3000) ?: "")
+        val kv = sec["BATT"].orEmpty().mapNotNull { l ->
+            val p = l.trim().split(' ')
+            if (p.size == 2) p[0] to p[1] else null
+        }.toMap()
+        if (cycles == null) cycles = kv["cycle_count"]?.toIntOrNull()?.takeIf { it in 0..SANE_CYCLES }
+        // The kernel reports micro-amp-hours; a few phones already give milli-amp-hours.
+        fun mah(k: String): Int? = kv[k]?.toLongOrNull()?.takeIf { it > 0 }?.let { if (it >= 100_000) (it / 1000).toInt() else it.toInt() }
+        return BatteryData(health, tech, cycles, mah("charge_full"), mah("charge_full_design"))
+    }
+}
+
 object DeviceInfo {
+    /** More facts about this phone, for the "Phone specs" screen. A fact the phone does not give is left out. */
+    @Suppress("DEPRECATION")
+    fun specs(ctx: Context): List<Pair<Int, String>> {
+        val out = ArrayList<Pair<Int, String>>()
+        out.add(R.string.specs_device to Build.DEVICE)
+        out.add(R.string.specs_board to Build.BOARD)
+        out.add(R.string.specs_abi to (Build.SUPPORTED_ABIS.firstOrNull() ?: "N/A"))
+        if (Build.VERSION.SDK_INT >= 23 && Build.VERSION.SECURITY_PATCH.isNotBlank()) out.add(R.string.specs_security to Build.VERSION.SECURITY_PATCH)
+        try {
+            val st = android.os.StatFs(android.os.Environment.getDataDirectory().path)
+            out.add(R.string.specs_storage to "%.0f / %.0f GB".format((st.totalBytes - st.availableBytes) / 1e9, st.totalBytes / 1e9))
+        } catch (_: Exception) {}
+        try {
+            val d = (ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay
+            val m = android.util.DisplayMetrics(); d.getRealMetrics(m)
+            out.add(R.string.specs_resolution to "${m.widthPixels} x ${m.heightPixels}")
+            out.add(R.string.specs_density to "${m.densityDpi} dpi")
+            val modes = d.supportedModes.map { Math.round(it.refreshRate) }.distinct().sortedDescending()
+            if (modes.isNotEmpty()) out.add(R.string.specs_modes to modes.joinToString(" / ") { "$it Hz" })
+        } catch (_: Exception) {}
+        return out
+    }
+
     /** (label resource, value) pairs for the "This phone" card. */
     @Suppress("DEPRECATION")
     fun basics(ctx: Context): List<Pair<Int, String>> {
@@ -82,7 +134,9 @@ object DeviceInfo {
         return listOf(
             R.string.cap_mem_batt to st("mem", true), R.string.cap_cpu to st("cpu"),
             R.string.cap_gpu to gpu, R.string.cap_temp to st("temp"),
-            R.string.cap_apps to st("apps"), R.string.cap_fps to st("fps")
+            R.string.cap_apps to st("apps"), R.string.cap_fps to st("fps"),
+            R.string.cap_sensors to st("sensors"), R.string.cap_batt_detail to st("batt_detail", true),
+            R.string.cap_net to st("net", true), R.string.cap_refresh to st("refresh", true)
         )
     }
 }

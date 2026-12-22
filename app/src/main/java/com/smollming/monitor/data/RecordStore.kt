@@ -5,34 +5,33 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import kotlin.math.ceil
+import com.smollming.monitor.core.Native
 
 class Stats(
     val avg: Float, val max: Float, val min: Float, val low1: Float, val low5: Float, val jank: Int, val seconds: Float,
-    val stability: Int, val target: Float
+    val stability: Int, val target: Float,
+    /** 0.1% low; null with fewer than 1000 samples (decided in Rust). */
+    val low01: Float? = null
 )
 
 fun Record.stats(): Stats {
-    val f = samples.map { it.fps }.filter { it.isFinite() }.sorted()
-    if (f.isEmpty()) return Stats(0f, 0f, 0f, 0f, 0f, 0, samples.lastOrNull()?.t ?: 0f, 100, 60f)
-    fun low(p: Double): Float {
-        val k = maxOf(1, ceil(f.size * p).toInt())
-        return f.take(k).average().toFloat()
-    }
-    val avg = f.average().toFloat()
-    val stable = f.count { it >= avg * 0.9f } * 100 / f.size
-    // Closest common screen speed above the best frame rate, so the ring shows how close the game got to it.
-    val target = listOf(30f, 45f, 60f, 90f, 120f, 144f).firstOrNull { it >= f.last() * 0.97f } ?: f.last()
-    // The light FPS method has no per-frame data, so count seconds that dipped well below the average.
-    val jank = if (samples.any { it.jank > 0 }) samples.sumOf { it.jank } else f.count { it < avg * 0.8f }
-    return Stats(avg, f.last(), f.first(), low(0.01), low(0.05), jank, samples.last().t, stable, target)
+    val secs = samples.lastOrNull()?.t ?: 0f
+    val out = FloatArray(9)
+    val ok = Native.recordStats(
+        FloatArray(samples.size) { samples[it].fps }, FloatArray(samples.size) { samples[it].jank.toFloat() }, out
+    )
+    if (!ok) return Stats(0f, 0f, 0f, 0f, 0f, 0, secs, 100, 60f)
+    return Stats(out[0], out[1], out[2], out[3], out[4], out[5].toInt(), secs, out[6].toInt(), out[7], out[8].takeIf { it.isFinite() })
 }
 
-/** The slowest moments (time, fps), at most [n], in time order. Only samples clearly below the average count. */
+/** The slowest moments (time, fps), at most [n], in time order. Computed in Rust. */
 fun Record.dips(n: Int = 4): List<Pair<Float, Float>> {
-    if (samples.isEmpty()) return emptyList()
-    val avg = samples.map { it.fps }.average().toFloat()
-    return samples.filter { it.fps < avg * 0.9f }.sortedBy { it.fps }.take(n).sortedBy { it.t }.map { it.t to it.fps }
+    if (samples.isEmpty() || n <= 0) return emptyList()
+    val out = FloatArray(n * 2)
+    val k = Native.slowestMoments(
+        FloatArray(samples.size) { samples[it].t }, FloatArray(samples.size) { samples[it].fps }, n, out
+    )
+    return (0 until k).map { out[it * 2] to out[it * 2 + 1] }
 }
 
 /** FPS recordings are saved as small JSON files in the app's private folder. */
@@ -70,6 +69,12 @@ object RecordStore {
         }
         return JSONObject().put("id", r.id).put("pkg", r.pkg).put("label", r.label)
             .put("start", r.startedAt).put("iv", r.intervalMs).put("samples", arr)
+            .put("sess", r.session?.let { x -> JSONObject().put("f", x.frames).also { j ->
+                x.avg?.let { j.put("a", it.toDouble()) }; x.low1?.let { j.put("l1", it.toDouble()) }; x.low01?.let { j.put("l01", it.toDouble()) }
+            } } ?: JSONObject.NULL)
+            .put("threads", JSONArray().also { ta ->
+                for (t in r.threadStats) ta.put(JSONObject().put("n", t.name).put("a", t.avgPct.toDouble()).put("m", t.maxPct.toDouble()).put("c", t.samples))
+            })
     }
 
     private fun parse(s: String): Record {
@@ -81,7 +86,19 @@ object RecordStore {
             fun d(j: Int) = x.getDouble(j).toFloat()
             list.add(Sample(d(0), d(1), d(2), d(3).toInt(), d(4), d(5).toInt(), d(6), d(7).toInt(), d(8), d(9).toInt(), d(10)))
         }
-        return Record(o.getString("id"), o.getString("pkg"), o.getString("label"), o.getLong("start"), o.getInt("iv"), list)
+        // Older recordings have no "threads" entry.
+        val ts = ArrayList<ThreadStat>()
+        o.optJSONArray("threads")?.let { ta ->
+            for (i in 0 until ta.length()) {
+                val t = ta.getJSONObject(i)
+                ts.add(ThreadStat(0, t.optString("n"), t.optDouble("a").toFloat(), t.optDouble("m").toFloat(), t.optInt("c")))
+            }
+        }
+        val sess = o.optJSONObject("sess")?.let { j ->
+            fun f(k: String) = if (j.has(k)) j.optDouble(k).toFloat() else null
+            SessionLows(f("a"), f("l1"), f("l01"), j.optInt("f"))
+        }
+        return Record(o.getString("id"), o.getString("pkg"), o.getString("label"), o.getLong("start"), o.getInt("iv"), list, ts, sess)
     }
 
     fun csv(r: Record): String {

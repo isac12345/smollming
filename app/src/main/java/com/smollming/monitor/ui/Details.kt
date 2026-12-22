@@ -1,7 +1,6 @@
 package com.smollming.monitor.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +29,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smollming.monitor.R
+import com.smollming.monitor.data.BatteryData
+import com.smollming.monitor.data.BatteryReader
 import com.smollming.monitor.data.EngineStatus
 import com.smollming.monitor.data.LastApp
 import com.smollming.monitor.data.MemData
@@ -86,7 +86,7 @@ fun MemoryDetail(s: Snapshot, onBack: () -> Unit) {
             KV(stringResource(R.string.mem_ratio), ratio)
         }
         TextButton(onClick = { more = !more }) { Text(stringResource(if (more) R.string.more_hide else R.string.more_show)) }
-        AnimatedVisibility(more) {
+        Appear(more) {
             Column {
                 if (m == null || (m.swaps.isEmpty() && m.vm.isEmpty() && m.info.isEmpty())) Text(none, color = muted)
                 m?.swaps?.forEach { sw ->
@@ -141,7 +141,7 @@ fun CpuDetail(s: Snapshot, onBack: () -> Unit) {
         }
         if (s.cpuEstimated) Note(stringResource(R.string.home_cpu_est))
         TechToggle(tech) { tech = !tech }
-        AnimatedVisibility(tech) {
+        Appear(tech) {
             Column {
                 s.caps.firstOrNull()?.governor?.let { KV(stringResource(R.string.det_gov), it) }
                 s.caps.forEach { c ->
@@ -168,7 +168,7 @@ fun GpuDetail(s: Snapshot, onBack: () -> Unit) {
         KV(stringResource(R.string.gpu_load), s.gpuPct?.let { (if (s.gpuEstimated) "~" else "") + "%.0f%%".format(it) } ?: stringResource(R.string.home_gpu_na))
         if (s.gpuEstimated) TSub(stringResource(R.string.gpu_est_note))
         TechToggle(tech) { tech = !tech }
-        AnimatedVisibility(tech) {
+        Appear(tech) {
             Column {
                 val mn = s.gpuMinMhz; val mx = s.gpuMaxMhz
                 KV(stringResource(R.string.det_min_max), if (mn != null && mx != null) "$mn / $mx MHz" else "N/A")
@@ -180,11 +180,43 @@ fun GpuDetail(s: Snapshot, onBack: () -> Unit) {
 @Composable
 fun BatteryDetail(s: Snapshot, onBack: () -> Unit) {
     DetailPage(stringResource(R.string.home_battery), onBack) {
-        KV(stringResource(R.string.home_power), s.powerW?.let { "%.1f W".format(it) } ?: "N/A")
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        var info by remember { mutableStateOf<BatteryData?>(null) }
+        LaunchedEffect(Unit) { info = withContext(Dispatchers.IO) { BatteryReader.read(ctx) } }
+        val na = "N/A"
+        KV(stringResource(R.string.home_power), s.powerW?.let { "%.1f W".format(it) } ?: na)
+        KV(stringResource(R.string.bat_current), s.battCurrentMa?.let { "%.0f mA".format(it) } ?: na)
+        KV(stringResource(R.string.bat_voltage), s.battVoltageV?.let { "%.2f V".format(it) } ?: na)
         KV(stringResource(R.string.bat_status), stringResource(if (s.charging) R.string.home_charging else R.string.home_discharging))
         KV(stringResource(R.string.home_level), "${s.battPct}%")
         KV(stringResource(R.string.home_batt_temp), s.battTempC?.let { "%.1f \u00B0C".format(it) } ?: "N/A")
         s.socTempC?.let { KV(stringResource(R.string.home_soc_temp), "%.0f \u00B0C".format(it)) }
+        val b = info
+        if (b != null) {
+            val h = when (b.health) {
+                2 -> R.string.bat_h_good; 3 -> R.string.bat_h_hot; 4 -> R.string.bat_h_dead
+                5 -> R.string.bat_h_volt; 6 -> R.string.bat_h_fail; 7 -> R.string.bat_h_cold; else -> null
+            }
+            KV(stringResource(R.string.bat_health), h?.let { stringResource(it) } ?: na)
+            KV(stringResource(R.string.bat_tech), b.tech ?: na)
+            KV(stringResource(R.string.bat_cycles), b.cycles?.toString() ?: na)
+            KV(stringResource(R.string.bat_full), b.fullMah?.let { "$it mAh" } ?: na)
+            KV(stringResource(R.string.bat_design), b.designMah?.let { "$it mAh" } ?: na)
+        }
+    }
+}
+
+/** Every thermal sensor the phone exposes, hottest first. Read-only. */
+@Composable
+fun TempDetail(s: Snapshot, onBack: () -> Unit) {
+    DetailPage(stringResource(R.string.temp_title), onBack) {
+        s.battTempC?.let { KV(stringResource(R.string.home_batt_temp), "%.1f \u00B0C".format(it)) }
+        if (s.sensors.isEmpty()) {
+            Text(stringResource(R.string.temp_none), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            s.sensors.forEach { KV(it.name, "%.1f \u00B0C".format(it.tempC)) }
+        }
+        Note(stringResource(R.string.temp_note))
     }
 }
 

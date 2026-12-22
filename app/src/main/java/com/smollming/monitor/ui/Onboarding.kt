@@ -1,13 +1,5 @@
 package com.smollming.monitor.ui
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,9 +12,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,24 +44,14 @@ fun Onboarding(onDone: () -> Unit) {
     var lang by remember { mutableStateOf(Prefs.language) }
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
-    val sc by animateFloatAsState(if (shown) 1f else 0.85f, tween(450), label = "logo")
-    val al by animateFloatAsState(if (shown) 1f else 0f, tween(450), label = "logoA")
+    val sc by rememberClockFloat(if (shown) 1f else 0.85f, 450f, com.smollming.monitor.core.Curve.OUT_BACK)
+    val al by rememberClockFloat(if (shown) 1f else 0f, 450f)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(22.dp)) {
-        Image(
-            painterResource(R.drawable.logo), null,
-            Modifier.size(84.dp).scale(sc).alpha(al).clip(RoundedCornerShape(24.dp)), contentScale = ContentScale.Crop
-        )
+        ThemeIcon(Modifier.size(84.dp).scale(sc).alpha(al).clip(RoundedCornerShape(24.dp)))
         Gap(18)
-        AnimatedContent(
-            targetState = step,
-            transitionSpec = {
-                (slideInHorizontally(tween(220)) { it / 8 } + fadeIn(tween(220))) togetherWith
-                    (slideOutHorizontally(tween(160)) { -it / 8 } + fadeOut(tween(120)))
-            },
-            label = "step"
-        ) { s ->
+        ScreenSwitch(step) { s ->
             Column {
                 when (s) {
                     0 -> {

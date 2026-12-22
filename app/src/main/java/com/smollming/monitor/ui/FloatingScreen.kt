@@ -10,13 +10,14 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,9 +37,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -71,6 +70,11 @@ import com.smollming.monitor.overlay.PRow
 import com.smollming.monitor.overlay.PanelView
 import com.smollming.monitor.overlay.fpsText
 import com.smollming.monitor.overlay.panelRows
+import com.smollming.monitor.overlay.setPanelKey
+import com.smollming.monitor.overlay.panelOrder
+import com.smollming.monitor.overlay.panelKeyOn
+import com.smollming.monitor.overlay.accentColor
+import com.smollming.monitor.overlay.PANEL_KEYS
 
 fun openOverlaySettings(ctx: Context) {
     val i = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))
@@ -111,10 +115,17 @@ private val STYLES = listOf(
     "list" to R.string.st_list, "bar" to R.string.st_bar, "grid" to R.string.st_grid,
     "ring" to R.string.st_ring, "spark" to R.string.st_spark, "mini" to R.string.st_mini
 )
+private val names2 = mapOf(
+    "fps" to R.string.f_fps, "cpu" to R.string.f_cpu, "gpu" to R.string.f_gpu, "ram" to R.string.f_ram,
+    "pwr" to R.string.f_power, "tmp" to R.string.f_temp, "batt" to R.string.f_batt, "cur" to R.string.f_current,
+    "volt" to R.string.f_voltage, "net" to R.string.f_net, "hz" to R.string.f_hz
+)
 private val DEMO_FPS = floatArrayOf(60f, 62f, 59f, 61f, 60f, 58f, 60f, 61f, 57f, 60f, 59f, 60f, 61f, 60f, 52f, 58f, 60f, 61f, 60f, 60f)
 private val DEMO_ROWS = listOf(
     PRow("cpu", "CPU", "34% \u00B7 2000 MHz", "34%", 34f), PRow("gpu", "GPU", "28% \u00B7 680 MHz", "28%", 28f),
-    PRow("ram", "Memory", "5.8 GB", "5.8", 72f), PRow("pwr", "Power", "4.2 W", "4.2W", 52f), PRow("tmp", "Temp", "36 \u00B0C", "36\u00B0", 40f)
+    PRow("ram", "Memory", "5.8 GB", "5.8", 72f), PRow("pwr", "Power", "4.2 W", "4.2W", 52f), PRow("tmp", "Temp", "36 \u00B0C", "36\u00B0", 40f),
+    PRow("batt", "Battery", "82%", "82%", 82f), PRow("cur", "Current", "850 mA", "850", -1f), PRow("volt", "Voltage", "3.95 V", "3.95", -1f),
+    PRow("net", "Network", "D 1.2M U 80K", "D 1.2M U 80K", -1f), PRow("hz", "Refresh", "120 Hz", "120", -1f)
 )
 
 @Composable
@@ -124,6 +135,9 @@ fun FloatingScreen() {
     val snap by Monitor.snapshot.collectAsStateWithLifecycle()
     var panel by remember { mutableStateOf(Prefs.ovPanel) }
     var thr by remember { mutableStateOf(Prefs.ovThread) }
+    var tmpPanel by remember { mutableStateOf(Prefs.ovTemp) }
+    var procPanel by remember { mutableStateOf(Prefs.ovProc) }
+    var accent by remember { mutableStateOf(Prefs.ovAccent) }
     var style by remember { mutableStateOf(Prefs.ovStyle) }
     var opacity by remember { mutableFloatStateOf(Prefs.ovOpacity.toFloat()) }
     var txtSize by remember { mutableFloatStateOf(Prefs.ovTextSize.toFloat()) }
@@ -140,11 +154,11 @@ fun FloatingScreen() {
         Monitor.need("float", Needs())
         onDispose { Monitor.need("float", null) }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { panel = Prefs.ovPanel; thr = Prefs.ovThread }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { panel = Prefs.ovPanel; thr = Prefs.ovThread; tmpPanel = Prefs.ovTemp; procPanel = Prefs.ovProc }
 
     fun change(on: Boolean, apply: () -> Unit) {
         if (on && !Settings.canDrawOverlays(ctx)) {
-            Toast.makeText(ctx, R.string.toast_need_overlay, Toast.LENGTH_LONG).show()
+            Notice.show(ctx.getString(R.string.toast_need_overlay))
             openOverlaySettings(ctx)
             return
         }
@@ -179,7 +193,7 @@ fun FloatingScreen() {
                     modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
                     factory = { PanelView(it) },
                     update = { v ->
-                        v.sizeSp = txtSize; v.opacity = opacity.toInt(); v.maxWidthPx = demoMaxPx; v.recLabel = recLabel
+                        v.sizeSp = txtSize; v.opacity = opacity.toInt(); v.maxWidthPx = demoMaxPx; v.recLabel = recLabel; v.accent = accentColor(accent)
                         v.set(style, mode, fps, rows, recText, DEMO_FPS)
                     }
                 )
@@ -201,14 +215,14 @@ fun FloatingScreen() {
                 val shape = RoundedCornerShape(16.dp)
                 Column(
                     Modifier.clip(shape).border(2.dp, if (on) cs.primary else Color.Transparent, shape)
-                        .clickable { style = k; Prefs.ovStyle = k; MonitorService.sync(ctx) }.padding(4.dp),
+                        .pressable { style = k; Prefs.ovStyle = k; MonitorService.sync(ctx) }.padding(4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(Modifier.size(width = 112.dp, height = 108.dp).clip(RoundedCornerShape(12.dp)).background(stage).padding(10.dp)) {
                         AndroidView(
                             factory = { PanelView(it) },
                             update = { v ->
-                                v.sizeSp = 6f / fontScale; v.opacity = 85; v.maxWidthPx = thumbMaxPx; v.recLabel = recLabel
+                                v.sizeSp = 6f / fontScale; v.opacity = 85; v.maxWidthPx = thumbMaxPx; v.recLabel = recLabel; v.accent = accentColor(accent)
                                 v.set(k, 1, fps, rows, "", DEMO_FPS)
                             }
                         )
@@ -227,19 +241,52 @@ fun FloatingScreen() {
         SwitchRow(stringResource(R.string.fl_thread), stringResource(R.string.fl_thread_desc), thr) { on ->
             change(on) { thr = on; Prefs.ovThread = on }
         }
+        SwitchRow(stringResource(R.string.fl_temp_panel), stringResource(R.string.fl_temp_panel_desc), tmpPanel) { on ->
+            change(on) { tmpPanel = on; Prefs.ovTemp = on }
+        }
+        SwitchRow(stringResource(R.string.fl_proc_panel), stringResource(R.string.fl_proc_panel_desc), procPanel) { on ->
+            change(on) { procPanel = on; Prefs.ovProc = on }
+        }
         if (acc.level == Level.BASIC) {
             Text(stringResource(R.string.fl_need_access), fontSize = 12.sp, color = cs.primary, modifier = Modifier.padding(bottom = 6.dp))
         }
         SettingRow(stringResource(R.string.fl_fields), "") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FieldChip(stringResource(R.string.f_cpu), Prefs.showCpu) { Prefs.showCpu = it; tick++ }
-                FieldChip(stringResource(R.string.f_gpu), Prefs.showGpu) { Prefs.showGpu = it; tick++ }
-                FieldChip(stringResource(R.string.f_ram), Prefs.showRam) { Prefs.showRam = it; tick++ }
+            PANEL_KEYS.chunked(4).forEach { line ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    line.forEach { k -> FieldChip(stringResource(names2.getValue(k)), panelKeyOn(k)) { setPanelKey(k, it); tick++ } }
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FieldChip(stringResource(R.string.f_power), Prefs.showPower) { Prefs.showPower = it; tick++ }
-                FieldChip(stringResource(R.string.f_temp), Prefs.showTemp) { Prefs.showTemp = it; tick++ }
+        }
+        // Order of the groups that are on. Up / down buttons only: no drag and drop.
+        SettingRow(stringResource(R.string.fl_order), "") {
+            val order = panelOrder()
+            val shown = order.filter { panelKeyOn(it) && tick >= 0 }
+            fun move(k: String, d: Int) {
+                val i = shown.indexOf(k); val j = i + d
+                if (i < 0 || j !in shown.indices) return
+                // swap the two neighbours inside the full order, so hidden keys keep their place
+                val full = order.toMutableList()
+                val a = full.indexOf(k); val b = full.indexOf(shown[j])
+                full[a] = shown[j]; full[b] = k
+                Prefs.ovOrder = full.joinToString(","); tick++
             }
+            shown.forEachIndexed { i, k ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(names2.getValue(k)), Modifier.weight(1f))
+                    // No button where a move is not possible (first row up, last row down).
+                    if (i > 0) TextButton(onClick = { move(k, -1) }) { Text("^") } else Spacer(Modifier.width(64.dp))
+                    if (i < shown.lastIndex) TextButton(onClick = { move(k, 1) }) { Text("v") } else Spacer(Modifier.width(64.dp))
+                }
+            }
+        }
+        SettingRow(stringResource(R.string.fl_accent), "") {
+            Chips(
+                listOf(
+                    "rose" to stringResource(R.string.ac_rose), "blue" to stringResource(R.string.ac_blue),
+                    "green" to stringResource(R.string.ac_green), "amber" to stringResource(R.string.ac_amber),
+                    "cyan" to stringResource(R.string.ac_cyan), "purple" to stringResource(R.string.ac_purple)
+                ), accent
+            ) { accent = it; Prefs.ovAccent = it; MonitorService.sync(ctx) }
         }
         SettingRow(stringResource(R.string.fl_look), "") {
             Text(stringResource(R.string.fl_opacity), fontSize = 12.sp, color = muted)
