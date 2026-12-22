@@ -68,6 +68,7 @@ object Prefs {
     var bootStart by Pref("boot", false)
     var fpsMethod by Pref("fps_method", "auto")     // auto | light | detail
 
+    fun hasPos(k: String) = sp.contains("x_$k")
     fun posX(k: String, d: Int) = sp.getInt("x_$k", d)
     fun posY(k: String, d: Int) = sp.getInt("y_$k", d)
     fun setPos(k: String, x: Int, y: Int) { sp.edit().putInt("x_$k", x).putInt("y_$k", y).apply() }

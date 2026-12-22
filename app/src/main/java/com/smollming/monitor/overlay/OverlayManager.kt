@@ -56,6 +56,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     private var lastSnap: Snapshot? = null
     private var lastRec: RecState? = null
     private var mainOn = false
+    private var touching = false
 
     // An invisible full-screen window. Its measured size is what the drag limits must use,
     // because some ROMs report portrait metrics (sc=576x1280, rot=0) while the screen is really
@@ -84,13 +85,6 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         try { wm.removeView(probe) } catch (_: Exception) {}
         probeOn = false
         probeW = 0; probeH = 0
-    }
-
-    private fun clampAll() {
-        clampLp(panel, mainLp)
-        extras.forEach { clampLp(it.tv, it.lp) }
-        if (mainOn) { try { wm.updateViewLayout(panel, mainLp) } catch (_: Exception) {} }
-        extras.forEach { if (it.on) { try { wm.updateViewLayout(it.tv, it.lp) } catch (_: Exception) {} } }
     }
 
     /**
@@ -158,11 +152,13 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
             if (!enabled()) return
             setText(tv, text(s)); fit(tv, lp, on, textWidth(tv))
         }
+        /** Size from the text itself, so it is right before the view has been laid out. */
+        fun width() = if (lp.width > 0) lp.width else dp(150)
+        fun height() = tv.text.toString().split('\n').size * tv.lineHeight + tv.paddingTop + tv.paddingBottom
         fun lost() = enabled() && on && !tv.isAttachedToWindow
     }
 
-    // Default spots of the text panels so no two start on top of each other: in portrait they are stacked
-    // below the main panel, in landscape (little height) they sit side by side.
+    // First guess for a text panel; arrange() places it for real once its size is known.
     private fun landscape() = screen().let { it[0] > it[1] }
     private fun defX(i: Int) = if (landscape()) dp(8) + i * dp(150) else dp(8)
     private fun defY(i: Int) = if (landscape()) dp(130) else dp(210) + i * dp(120)
@@ -173,6 +169,38 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         TextPanel("proc", 2, { Prefs.ovProc }) { procPanelText(ctx, it) }
     )
 
+    /**
+     * Text panels the user never dragged are packed by their real size, so they do not overlap: in portrait
+     * one below the other (next column when full), in landscape side by side (next row when full).
+     */
+    private fun arrange() {
+        if (touching) return
+        val s = screen()
+        val land = landscape()
+        val left = dp(8); val top = if (land) dp(130) else dp(210); val gap = dp(8)
+        var x = left; var y = top; var span = 0
+        for (e in extras) {
+            if (!e.on || Prefs.hasPos(posKey(e.key))) continue
+            val w = e.width(); val h = e.height()
+            if (land && x > left && x + w > s[0]) { x = left; y += span + gap; span = 0 }
+            if (!land && y > top && y + h > s[1]) { y = top; x += span + gap; span = 0 }
+            val nx = x.coerceIn(0, maxOf(0, s[0] - w)); val ny = y.coerceIn(0, maxOf(0, s[1] - h))
+            if (nx != e.lp.x || ny != e.lp.y) {
+                e.lp.x = nx; e.lp.y = ny
+                try { wm.updateViewLayout(e.tv, e.lp) } catch (_: Exception) {}
+            }
+            if (land) { x += w + gap; span = maxOf(span, h) } else { y += h + gap; span = maxOf(span, w) }
+        }
+    }
+
+    /** Put every window where it belongs for the current screen size: saved position, else the default. */
+    private fun place() {
+        if (touching) return
+        moveToSaved(panel, mainLp, mainOn, "panel", dp(8), dp(90))
+        extras.forEach { moveToSaved(it.tv, it.lp, it.on, it.key, defX(it.idx), defY(it.idx)) }
+        arrange()
+    }
+
     init {
         attachTouch(panel, mainLp, "panel") { e -> onMainTap(e) }
         extras.forEach { it.attach() }
@@ -181,7 +209,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
             val h = b - t
             if (w > 0 && h > 0 && (w != probeW || h != probeH)) {
                 probeW = w; probeH = h
-                clampAll()
+                place()
             }
         }
     }
@@ -193,6 +221,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         v.setOnTouchListener { _, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    touching = true
                     sx = lp.x; sy = lp.y; tx = e.rawX; ty = e.rawY; moved = false; long = false
                     handler.postDelayed(longRun, 600); true
                 }
@@ -207,10 +236,11 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
                 }
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(longRun)
+                    touching = false
                     if (long) { /* already hidden */ } else if (moved) Prefs.setPos(posKey(key), lp.x, lp.y) else onTap(e)
                     true
                 }
-                MotionEvent.ACTION_CANCEL -> { handler.removeCallbacks(longRun); true }
+                MotionEvent.ACTION_CANCEL -> { touching = false; handler.removeCallbacks(longRun); true }
                 else -> false
             }
         }
@@ -276,6 +306,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     }
 
     fun removeAll() {
+        touching = false
         if (mainOn) { try { wm.removeView(panel) } catch (_: Exception) {}; mainOn = false }
         extras.forEach { it.remove() }
         dropProbe()
@@ -290,13 +321,13 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
         if (lost) reattach()
     }
 
-    /** Called after a rotation: use the position saved for the new orientation, kept inside the screen. */
+    /**
+     * Called after a rotation. The probe calls place() when its new size is known; the delayed call covers
+     * a ROM that reports the configuration change after (or without) that layout.
+     */
     fun onRotate() {
-        // The probe window still has the old size until the system lays it out again; take the size from the
-        // system now so the saved position of the NEW orientation is picked and clamped (the probe corrects it later).
-        probeW = 0; probeH = 0
-        moveToSaved(panel, mainLp, mainOn, "panel", dp(8), dp(90))
-        extras.forEach { moveToSaved(it.tv, it.lp, it.on, it.key, defX(it.idx), defY(it.idx)) }
+        probe.requestLayout()
+        handler.postDelayed({ place() }, 500)
     }
 
     private fun moveToSaved(v: View, lp: WindowManager.LayoutParams, on: Boolean, key: String, defX: Int, defY: Int) {
@@ -311,6 +342,7 @@ class OverlayManager(private val ctx: Context, private val onHide: () -> Unit) {
     fun update(s: Snapshot, rec: RecState?) {
         if (Prefs.ovPanel) render(s, rec)
         extras.forEach { it.update(s) }
+        arrange()
     }
 
     private fun render(s: Snapshot, rec: RecState?) {

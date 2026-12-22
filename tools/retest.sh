@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# One-command retest of the remaining phone checks (APK c6f90d3). Run as root:
+# One-command retest of the remaining phone checks. Run as root:
 #   su -c "sh retest.sh [package-to-record]"      (default: the launcher, swiped to make frames)
 # Takes about 4 minutes. Screen must be on and unlocked; do not touch it until "DENGARKAN" appears.
 # Results: /sdcard/laporan/smollming/retest/ (hasil.txt, screenshots, window positions, CSV).
@@ -97,7 +97,7 @@ windows() {
 panels() {
     windows | while read -r x1 y1 x2 y2 v; do
         [ "$v" = 0 ] || continue
-        [ $((x2 - x1)) -ge $(($1 - 2)) ] && [ $((y2 - y1)) -ge $(($2 * 7 / 10)) ] && continue
+        [ $((x2 - x1)) -ge $(($1 * 8 / 10)) ] && [ $((y2 - y1)) -ge $(($2 * 7 / 10)) ] && continue
         echo "$x1 $y1 $x2 $y2"
     done
 }
@@ -185,23 +185,42 @@ check_layout 2-portrait 540 1200; shot 2-portrait
 wm fixed-to-user-rotation enabled; wm user-rotation lock 1; sleep 5
 check_layout 2-landscape 1200 540; shot 2-landscape
 wm user-rotation lock 0; sleep 4
-check_layout 2-portrait-lagi 540 1200
+check_layout 2-portrait-lagi 540 1200; shot 2-portrait-lagi
 wm fixed-to-user-rotation default; wm user-rotation free
 
 # ---- 5. drag, then hold to hide ----
-set -- $(panels 540 1200 | head -n 1)
+# the highest text panel (taller than the FPS pill); "x1 y1 x2 y2"
+text_panel() { panels 540 1200 | while read -r a b c d; do [ $((d - b)) -gt 100 ] && echo "$a $b $c $d"; done | sort -n -k 2 | head -n 1; }
+set -- $(text_panel)
 if [ $# = 4 ]; then
-    x=$((($1 + $3) / 2)); y=$((($2 + $4) / 2)); old="$1,$2"
-    input swipe $x $y $((x + 200)) $((y + 500)) 500; sleep 2
-    set -- $(panels 540 1200 | while read -r a b c d; do [ "$a,$b" != "$old" ] && [ $b -gt $((y + 300)) ] && echo "$a $b $c $d"; done | head -n 1)
-    if [ $# = 4 ] && grep -q 'name="x_panelP"' "$XML"; then ok "drag: panel pindah ke $1,$2 dan posisi tersimpan"
-    else bad "drag: panel tidak pindah atau posisi tidak tersimpan"; shot 5-drag; set -- $((x - 20)) $((y - 20)) $((x + 20)) $((y + 20)); fi
+    x=$((($1 + $3) / 2)); y=$((($2 + $4) / 2)); ox=$1
+    # target stays inside the screen
+    input swipe $x $y $((x + 200)) $((y + 100)) 800; sleep 3
+    moved=$(panels 540 1200 | while read -r a b c d; do [ $((a - ox)) -ge 120 ] && echo "$a $b $c $d"; done | head -n 1)
+    if [ -n "$moved" ] && grep -qE 'name="x_(temp|proc)P"' "$XML"; then
+        ok "drag: panel pindah ke $moved dan posisi tersimpan"; set -- $moved
+    else
+        bad "drag: panel tidak pindah atau posisi tidak tersimpan"; shot 5-drag; set -- $(text_panel)
+    fi
     x=$((($1 + $3) / 2)); y=$((($2 + $4) / 2))
-    input swipe $x $y $x $y 1100; sleep 2
+    input swipe $x $y $x $y 1200; sleep 3
     n=$(panels 540 1200 | grep -c .)
-    [ "$n" = 0 ] && ok "tahan: semua panel hilang" || bad "tahan: masih ada $n panel"
+    [ "$n" = 0 ] && ok "tahan: semua panel hilang" || { bad "tahan: masih ada $n panel"; shot 5-tahan; }
     cmd statusbar expand-notifications; sleep 2
-    if tap_text "Show|SHOW|Tampilkan|TAMPILKAN"; then
+    found=0
+    if tap_text "Show|SHOW|Tampilkan|TAMPILKAN"; then found=1
+    else
+        # collapsed notification: drag it down to show its buttons
+        dump_ui
+        b=$(tr '>' '\n' 2>/dev/null < "$T/ui.xml" | grep -E 'text="(Smollming|Pemantau melayang[^"]*|Floating monitor[^"]*)"' | head -n 1 |
+            sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p')
+        if [ -n "$b" ]; then
+            set -- $b
+            input swipe $((($1 + $3) / 2)) $((($2 + $4) / 2)) $((($1 + $3) / 2)) $((($2 + $4) / 2 + 300)) 300; sleep 1
+            tap_text "Show|SHOW|Tampilkan|TAMPILKAN" && found=1
+        fi
+    fi
+    if [ $found = 1 ]; then
         cmd statusbar collapse; sleep 4
         n=$(panels 540 1200 | grep -c .)
         [ "$n" -ge 1 ] && ok "notifikasi Tampilkan: panel kembali ($n)" || bad "notifikasi Tampilkan ditekan tapi panel tidak kembali"
@@ -236,7 +255,11 @@ echo "{\"id\":\"$FAKE\",\"pkg\":\"uji\",\"label\":\"UJI-80C\",\"start\":$now,\"i
 chown $OWNER "$REC/$FAKE.json"; restorecon "$REC/$FAKE.json" >/dev/null 2>&1
 open_app
 tab "FPS"
-if tap_text "UJI-80C" 2; then
+PICK=tail
+tap_text "UJI-80C" 2; opened=$?
+PICK=head
+if [ $opened = 0 ]; then
+    sleep 1
     for i in 1 2 3; do input swipe 270 900 270 250 300; sleep 1; done
     shot 3-peringatan; dump_ui
     if grep -qE '(Temperature reached|Suhu mencapai) 85' "$T/ui.xml"; then ok "peringatan suhu 85 C tampil"
