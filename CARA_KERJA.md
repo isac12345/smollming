@@ -1,46 +1,46 @@
-# CARA KERJA PAKET INI
+# HOW THIS PACKAGE WORKS
 
-Paket ini berisi source **Smollming v1.1.0 (versionCode 5)**, aplikasi monitor HP Android yang
-**hanya baca** (tidak mengubah setting atau tweak sistem apa pun).
+This package contains the source of **Smollming v1.1.0 (versionCode 5)**, a **read-only** Android
+phone monitor app (it does not change any system setting or tweak).
 
 ```
 Smollming/
-├── app/                    source lengkap (Kotlin + Jetpack Compose)
-├── tools/test_gpu.sh       tes deteksi GPU pakai folder /sys palsu (tanpa HP)
-├── .github/workflows/      build otomatis GitHub Actions
-├── PROMPT_BUILD.md         prompt siap tempel untuk opencode / agent build
-├── CHANGELOG.md            apa saja yang berubah dari v1.0.3
-├── AGENTS.md               aturan untuk AI agent (dibaca otomatis oleh opencode)
-└── README.md               deskripsi aplikasi
+├── app/                    full source (Kotlin + Jetpack Compose)
+├── tools/test_gpu.sh       GPU detection test using a fake /sys tree (no phone needed)
+├── .github/workflows/      GitHub Actions automatic build
+├── PROMPT_BUILD.md         ready-to-paste prompt for opencode / build agents
+├── CHANGELOG.md            what changed since v1.0.3
+├── AGENTS.md               rules for AI agents (read automatically by opencode)
+└── README.md               app description
 ```
 
-## Cara build (sekali jalan)
+## Build (one-time setup)
 
-1. Buat repo GitHub baru, upload isi folder `Smollming/` (file `.github/` harus ikut).
-2. Buka tab **Actions**, workflow **Build APK** jalan otomatis saat push. Atau tekan **Run workflow**.
-3. Setelah hijau, unduh artifact **Smollming-apk** (isinya `Smollming.apk`).
-4. Kalau merah: buka `PROMPT_BUILD.md`, tempel isinya ke opencode, lalu tempel log error dari Actions.
+1. Create a new GitHub repo, upload the contents of `Smollming/` (the `.github/` folder must be included).
+2. Open the **Actions** tab; the **Build APK** workflow runs automatically on push. Or press **Run workflow**.
+3. Once green, download the **Smollming-apk** artifact (it contains `Smollming.apk`).
+4. If red: open `PROMPT_BUILD.md`, paste it into opencode, then paste the error log from Actions.
 
-## Aturan main (WAJIB)
+## Rules (REQUIRED)
 
-1. **Jangan tambah library baru.** Tetap Kotlin + Compose + AndroidX yang sudah ada.
-2. **Build di GitHub Actions**, bukan di HP.
-3. **Naikkan `versionCode` setiap rilis** (`app/build.gradle.kts`), kalau tidak HP menolak update.
-4. **Jangan ganti tanda tangan** (masih debug key), supaya update dari versi lama tetap bisa.
-5. **APK harus tetap kecil (< ~8 MB)** dan ringan: app dipakai sambil main game.
-6. **Hanya boleh baca.** Tidak boleh menulis setting sistem atau mengirim data keluar.
-7. Semua teks UI ada di DUA file: `res/values/strings.xml` dan `res/values-in/strings.xml`.
+1. **Do not add new libraries.** Stay with the Kotlin + Compose + AndroidX already present.
+2. **Build on GitHub Actions**, not on the phone.
+3. **Bump `versionCode` for every release** (`app/build.gradle.kts`), otherwise the phone refuses the update.
+4. **Do not change the signing key** (still the debug key), so updates from older versions keep working.
+5. **The APK must stay small (< ~8 MB)** and light: the app runs while playing games.
+6. **Read-only only.** Must not write system settings or send data out.
+7. All UI text lives in TWO files: `res/values/strings.xml` and `res/values-in/strings.xml`.
 
-## File yang paling sering diubah
+## Most frequently changed files
 
-| File | Isi |
+| File | Contents |
 |---|---|
-| `overlay/PanelView.kt` | menggambar panel melayang, 6 gaya (list, bar, grid, ring, spark, mini) |
-| `overlay/OverlayManager.kt` | jendela overlay, geser, tap, sembunyi/tampil |
-| `overlay/OverlayText.kt` | isi baris panel (`panelRows`), teks thread |
-| `ui/FloatingScreen.kt` | tab Melayang + pratinjau + pilihan gaya |
-| `ui/RecordsScreen.kt` | tab FPS (daftar kartu + detail) |
+| `overlay/PanelView.kt` | draws the floating panel, 6 styles (list, bar, grid, ring, spark, mini) |
+| `overlay/OverlayManager.kt` | overlay windows, drag, tap, hide/show |
+| `overlay/OverlayText.kt` | panel row contents (`panelRows`), thread text |
+| `ui/FloatingScreen.kt` | Floating tab + preview + style picker |
+| `ui/RecordsScreen.kt` | FPS tab (card list + detail) |
 | `ui/Widgets.kt` | Segmented, StatTile, FpsRing, MiniLine, ScrubChart |
-| `data/Sampler.kt` | pembacaan CPU/GPU/FPS/baterai |
-| `assets/sh/gpu.sh`, `assets/sh/base.sh` | deteksi dan pembacaan GPU |
-| `core/Prefs.kt` | semua pengaturan tersimpan |
+| `data/Sampler.kt` | CPU/GPU/FPS/battery readings |
+| `assets/sh/gpu.sh`, `assets/sh/base.sh` | GPU detection and reading |
+| `core/Prefs.kt` | all saved settings |

@@ -1,36 +1,36 @@
 # Smollming rebuild brief
 
-Status: persiapan. Repo sudah sinkron dengan `origin/main` (`c06a784`).
-Aset tema ada di `app/src/main/assets/themes/suoming/`.
-Coding dikerjakan Claude. Build wajib GitHub Actions, bukan HP/Arch.
+Status: preparation. Repo is in sync with `origin/main` (`c06a784`).
+Theme assets are in `app/src/main/assets/themes/suoming/`.
+Coding is done by Claude. Builds must use GitHub Actions, not the phone/Arch.
 
-## Tujuan
+## Goals
 
-Rombak total UI dan mesin Smollming menjadi monitor Android ala PC:
+Full UI and engine rebuild of Smollming into a PC-style Android monitor:
 
-- FPS real-time, frametime, rata-rata, 1% low, 0.1% low, grafik, refresh rate.
-- App depan, CPU/GPU/RAM/baterai/suhu.
-- Overlay floating read-only, recording.
-- Ringan, responsif, akurat, cepat, stabil.
-- Tidak ada angka palsu atau placeholder. Data tidak tersedia = sembunyikan
-  atau tampilkan `N/A`.
+- Real-time FPS, frametime, average, 1% low, 0.1% low, graphs, refresh rate.
+- Foreground app, CPU/GPU/RAM/battery/temperature.
+- Read-only floating overlay, recording.
+- Lightweight, responsive, accurate, fast, stable.
+- No fake numbers or placeholders. Unavailable data = hide it
+  or show `N/A`.
 
-## Arsitektur
+## Architecture
 
-Rust dominan, Kotlin tipis untuk glue Android.
+Rust-dominant, thin Kotlin for Android glue.
 
-- `rust/smollming-core`: model data, sampling, FPS math, statistik, ring
-  buffer, tema, motion token.
-- `rust/smollmingd`: daemon read-only satu thread prioritas background.
-  Dukung root, Shizuku, dan basic. Watchdog, layar mati, fallback shell
-  transparan.
-- Kotlin tipis: MainActivity, Compose shell, OverlayService, izin, file
-  picker, pemutar voice.
-- Logika sampling dan statistik tidak boleh pindah ke Kotlin.
+- `rust/smollming-core`: data models, sampling, FPS math, statistics, ring
+  buffer, themes, motion tokens.
+- `rust/smollmingd`: single background-priority thread read-only daemon.
+  Supports root, Shizuku, and basic mode. Watchdog, screen off, transparent shell
+  fallback.
+- Thin Kotlin: MainActivity, Compose shell, OverlayService, permissions, file
+  picker, voice player.
+- Sampling and statistics logic must not move to Kotlin.
 
-## Tema Suoming
+## Suoming theme
 
-Aset: `app/src/main/assets/themes/suoming/`
+Assets: `app/src/main/assets/themes/suoming/`
 
 - `wallpaper.webp` 3840x2160
 - `card.webp` 2160x3840
@@ -41,45 +41,45 @@ Aset: `app/src/main/assets/themes/suoming/`
   `favorite_food.ogg`
 - `CREDITS.txt`
 
-Credit Kuro Games / Wuthering Waves wajib tampil di Settings atau About.
-Tema harus modular: tiap repo bisa punya tema karakter berbeda tanpa ubah
-mesin.
+Kuro Games / Wuthering Waves credit must appear in Settings or About.
+Themes must be modular: each repo can have a different character theme without changing
+the engine.
 
-## Animasi
+## Animations
 
-- Animasi di semua aspek: buka app/splash, transisi halaman, tap/ripple,
-  tombol, panel overlay, loading, notifikasi.
-- Pakai clock animasi sendiri (Choreographer/withFrameNanos atau timestamp
-  Rust). Animasi tetap jalan walau animator scale Android 0.
-- Animasi murah: Canvas/GPU sederhana, target 60fps, tanpa blur berat,
-  tanpa loop mahal, tidak boros baterai.
-- Responsive semua ukuran layar, rotasi, dark/light, aksesibilitas dasar.
+- Animations everywhere: app open/splash, page transitions, tap/ripple,
+  buttons, overlay panel, loading, notifications.
+- Use our own animation clock (Choreographer/withFrameNanos or Rust timestamp).
+  Animations keep running even when Android animator scale is 0.
+- Cheap animations: simple Canvas/GPU, target 60fps, no heavy blur,
+  no expensive loops, battery-friendly.
+- Responsive to all screen sizes, rotation, dark/light, basic accessibility.
 
-## FPS dan akurasi
+## FPS and accuracy
 
-- Sumber utama: SurfaceFlinger frame counter.
-- Per-app layer latency jika tersedia; fallback harus jujur.
-- Frametime dan low percentile dihitung dari sampel nyata.
-- Uji akurasi terhadap counter sistem; catat metode dan batasannya.
+- Primary source: SurfaceFlinger frame counter.
+- Per-app layer latency if available; fallback must be honest.
+- Frametime and low percentiles computed from real samples.
+- Accuracy test against the system counter; record the method and its limits.
 
-## Build dan verifikasi
+## Build and verification
 
-- Wajib GitHub Actions. Jangan build lokal di HP/Arch.
+- Must use GitHub Actions. Do not build locally on the phone/Arch.
 - CI: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`,
   `cargo build --release`, `gradle assembleRelease`.
-- Jangan tambah dependensi tanpa alasan kuat.
-- Pertahankan fallback tanpa root/Shizuku.
+- Do not add dependencies without a strong reason.
+- Keep the fallback without root/Shizuku.
 
-## Definisi selesai
+## Definition of done
 
-- CI hijau.
-- APK terpasang dan jalan.
-- Animasi tetap jalan saat animator scale 0.
-- FPS akurat dibanding counter sistem.
-- Overlay tidak membebani: ukur CPU/RAM/baterai sebelum-sesudah.
-- Tidak ada fitur lama yang hilang diam-diam.
+- CI green.
+- APK installed and running.
+- Animations still run at animator scale 0.
+- FPS accurate compared to the system counter.
+- Overlay adds no load: measure CPU/RAM/battery before and after.
+- No old feature is silently lost.
 
-## Catatan
+## Notes
 
-`AGENTS.md` repo lama masih melarang looping animation. Aturan itu harus
-disesuaikan dengan kebutuhan animasi baru.
+`AGENTS.md` in the old repo still forbids looping animation. That rule must
+be adjusted for the new animation requirements.

@@ -2,62 +2,62 @@
 
 ## 1.1.0 (versionCode 5)
 
-Rilis pertama. Bagian "Rombak" berisi semua perubahan yang masuk lewat PR #1; bagian setelahnya
-adalah catatan awal 1.1.0, sebagian sudah digantikan oleh rombakan.
+First release. The "Overhaul" section lists all changes that came in through PR #1; the sections
+after it are the original 1.1.0 notes, some of which have been superseded by the overhaul.
 
-### Rombak (PR #1)
+### Overhaul (PR #1)
 
-**Mesin dan tampilan**
-- Mesin sampling dan statistik ditulis ulang dalam Rust (`smollming-core`, daemon `smollmingd` yang hanya membaca); Kotlin tinggal UI dan service.
-- Tema Suoming dengan kredit di Pengaturan > Tentang; animasi memakai jam sendiri sehingga tetap jalan saat skala animator 0.
-- FPS asli dari SurfaceFlinger: frame time, rata-rata, 1% low, 0.1% low; angka basi tidak ditampilkan, dan penghitung sistem berhenti dicoba setelah 3 kali gagal.
+**Engine and UI**
+- Sampling and statistics engine rewritten in Rust (`smollming-core`, read-only `smollmingd` daemon); Kotlin is now only UI and service.
+- Suoming theme with credits in Settings > About; animations use their own clock so they keep running when animator scale is 0.
+- Real FPS from SurfaceFlinger: frame time, average, 1% low, 0.1% low; stale values are not shown, and the system counter stops being tried after 3 failures.
 
-**Fitur**
-- Efek suara Jepang dengan sakelar dan pilihan Standar / Campuran; suara acak pada logo dihapus.
-- Halaman sensor suhu, detail baterai, spesifikasi HP; baris net dan refresh rate di panel.
-- Urutan dan pilihan baris panel, warna aksen, panel suhu dan panel aplikasi terberat.
-- Rekaman menyimpan 1% / 0.1% low, statistik thread, dan peringatan suhu / GPU.
+**Features**
+- Japanese sound effects with a toggle and Standard / Mix choices; random sound on the logo removed.
+- Temperature sensors page, battery details, phone specs; net and refresh rate rows in the panel.
+- Panel row order and selection, accent color, temperature panel and busiest-apps panel.
+- Recordings store 1% / 0.1% low, thread statistics, and temperature / GPU warnings.
 
-**Perbaikan**
-- Panel tidak lagi tumpang tindih di portrait maupun landscape; panel yang belum digeser disusun menurut ukurannya.
-- Rotasi: posisi dihitung ulang sesuai orientasi baru, dan posisi simpanan terpisah per orientasi.
-- Drag, tahan untuk sembunyikan, dan tombol Tampilkan di notifikasi diuji ulang di HP.
-- Rekaman dengan root diuji di HP (izin root harus diberikan dulu di KernelSU).
-- Sakelar yang macet, target sentuh 48 dp, pemakaian cache bitmap, jumlah siklus baterai yang tidak masuk akal (> 5000) menjadi N/A.
+**Fixes**
+- Panels no longer overlap in portrait or landscape; panels that have not been dragged are arranged by their actual size.
+- Rotation: positions are recalculated for the new orientation, and saved positions are stored separately per orientation.
+- Drag, hold to hide, and the Show button in the notification retested on the phone.
+- Root recording tested on the phone (root permission must be granted in KernelSU first).
+- Stuck switches, 48 dp touch targets, bitmap cache usage, implausible battery cycle counts (> 5000) shown as N/A.
 
-**Alat dan build**
-- `tools/retest.sh`: uji ulang di HP dengan satu perintah root (mode `notif` hanya untuk tombol notifikasi).
-- `tools/fps_accuracy.sh` dan `tools/overlay_cost.sh`.
-- CI: fmt, clippy, test, cek JNI, cek isi APK; tag `v*` membuat rilis otomatis.
+**Tools and build**
+- `tools/retest.sh`: one-command root retest on the phone (`notif` mode for the notification button only).
+- `tools/fps_accuracy.sh` and `tools/overlay_cost.sh`.
+- CI: fmt, clippy, test, JNI check, APK content check; `v*` tags create a release automatically.
 
-**Belum dicakup**
-- Shizuku dan HP lain belum diuji. Penilaian suara tap bersifat subjektif.
+**Not covered**
+- Shizuku and other phones not tested. Tap sound judgement is subjective.
 
-### Tab Melayang
-- 6 gaya panel: Daftar, Bar, Kartu, Cincin, Grafik, Mini (`Prefs.ovStyle`). Pil FPS dan pil rekam ikut gayanya.
-- Panel digambar satu `PanelView` (Canvas), tanpa child view dan tanpa layout pass: lebih ringan dari TextView.
-- Tab Melayang punya pratinjau di atas "layar game" dengan angka asli HP, pemilih FPS/Info/Rekam, thumbnail tiap gaya.
-- Bar yang lebih lebar dari layar otomatis mengecil, tidak terpotong.
+### Floating tab
+- 6 panel styles: List, Bar, Card, Ring, Graph, Mini (`Prefs.ovStyle`). FPS pill and recording pill follow the style.
+- Panel drawn by one `PanelView` (Canvas), no child views and no layout pass: lighter than TextView.
+- Floating tab has a preview over a "game screen" with real phone values, FPS/Info/Record selector, and a thumbnail of each style.
+- Bars wider than the screen scale down automatically instead of being clipped.
 
-### Tab FPS
-- Ringkasan (jumlah, rata-rata, tertinggi), filter per game, kartu per rekaman (cincin FPS, badge stabil, garis mini).
-- Detail: cincin besar, grafik area yang bisa disentuh untuk baca nilai, 1% / 5% low, patah-patah, momen paling lambat.
-- Persen stabil = berapa persen sampel di atas 90% rata-rata (dihitung di aplikasi).
+### FPS tab
+- Summary (count, average, highest), per-game filter, per-recording cards (FPS ring, stable badge, mini line).
+- Detail: big ring, touchable area chart to read values, 1% / 5% low, stutters, slowest moments.
+- Stable percent = percentage of samples above 90% of the average (computed in the app).
 
-### GPU semua chipset
-- `gpu.sh` dua tahap: nama jelas (gpu, mali, kgsl, g3d, sgpu, powervr, adreno, xclipse, mfg) lalu fallback untuk node
-  yang namanya cuma angka (contoh `24000000.xyz`), dengan daftar kecualian (ddr, bus, kamera, storage, npu, bw).
-- File beban dicari di devfreq, kgsl, mali, ged (MediaTek), folder platform. Pembacaan angka toleran: "35 %", "1 0 800000".
-- Tanpa file beban, beban diperkirakan dari posisi kecepatan antara min dan max, ditandai `~`.
-- Kecepatan GPU ditahan 3 tick saat GPU tidur sebentar.
+### GPU for all chipsets
+- Two-pass `gpu.sh`: clear names (gpu, mali, kgsl, g3d, sgpu, powervr, adreno, xclipse, mfg), then fallback for nodes
+  whose names are only numbers (e.g. `24000000.xyz`), with an exclusion list (ddr, bus, camera, storage, npu, bw).
+- Load files looked up in devfreq, kgsl, mali, ged (MediaTek), platform folders. Number parsing tolerant: "35 %", "1 0 800000".
+- Without a load file, load is estimated from the speed position between min and max, marked `~`.
+- GPU speed is held for 3 ticks when the GPU sleeps briefly.
 
-### Bug "FPS 0", "--", ".."
-- Nilai FPS 0 atau kosong tepat setelah nilai bagus dianggap kedip, nilai bagus ditahan 4 sampel.
-- Rekaman tidak pernah menulis nol palsu: pakai FPS terakhir yang valid, dan menunggu FPS pertama.
-- Tidak ada lagi `--`: baris tanpa data dihilangkan di panel, di layar lain tampil `N/A`.
-- Suhu chip dan daya tidak lagi berkedip kosong saat satu pembacaan gagal.
-- Batas wajar FPS (maks 480) dan pengaman NaN.
+### "FPS 0", "--", ".." bugs
+- FPS values of 0 or empty right after a good value are treated as a blip; the good value is held for 4 samples.
+- Recordings never write fake zeros: they use the last valid FPS and wait for the first FPS.
+- No more `--`: rows without data are omitted in the panel, shown as `N/A` on other screens.
+- Chip temperature and power no longer flash empty when a single reading fails.
+- FPS sanity limit (max 480) and NaN guard.
 
-### Lainnya
-- `tools/test_gpu.sh`: tes deteksi GPU dengan folder /sys palsu.
-- APK lama dihapus dari paket (build baru dari GitHub Actions).
+### Other
+- `tools/test_gpu.sh`: GPU detection test using a fake /sys tree.
+- Old APKs removed from the package (new builds come from GitHub Actions).
